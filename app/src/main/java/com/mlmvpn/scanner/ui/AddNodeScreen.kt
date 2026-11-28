@@ -31,6 +31,7 @@ import androidx.compose.ui.unit.dp
 import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
 import com.mlmvpn.scanner.R
+import com.mlmvpn.scanner.importer.ConfigDecryptor
 import com.mlmvpn.scanner.models.VpnNode
 import com.mlmvpn.scanner.ui.settings.Ios
 import com.mlmvpn.scanner.ui.settings.IosScreen
@@ -131,7 +132,7 @@ fun AddNodeScreen(
                 // At most 16 MB of text: a video picked by mistake was read whole and the app ran
                 // out of memory (crashes #697, #702).
                 var tooLarge = false
-                val text = try {
+                val rawText = try {
                     context.contentResolver.openInputStream(uri)?.use { input ->
                         val r = input.bufferedReader()
                         val sb = StringBuilder()
@@ -155,12 +156,20 @@ fun AddNodeScreen(
                     }
                     return@launch
                 }
-                if (text.isNullOrBlank()) {
+                if (rawText.isNullOrBlank()) {
                     withContext(Dispatchers.Main) {
                         Toast.makeText(context, context.getString(R.string.file_unreadable), Toast.LENGTH_LONG).show()
                     }
                     return@launch
                 }
+                val unwrapped = ConfigImporter.unwrap(rawText, uri.lastPathSegment ?: "import.txt")
+if (unwrapped.message != null) {
+    withContext(Dispatchers.Main) {
+        Toast.makeText(context, unwrapped.message, Toast.LENGTH_LONG).show()
+    }
+    return@launch
+}
+val text = unwrapped.text
                 try {
                     val nodesToAdd = mutableListOf<VpnNode>()
                     // The whole file first, as one JSON document. It has to be tried before the
@@ -204,7 +213,13 @@ fun AddNodeScreen(
         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         val clip = clipboard.primaryClip
         if (clip != null && clip.itemCount > 0) {
-            val text = clip.getItemAt(0).text?.toString() ?: ""
+            val raw = clip.getItemAt(0).text?.toString() ?: ""
+val unwrapped = ConfigImporter.unwrap(raw)
+if (unwrapped.message != null) {
+    Toast.makeText(context, unwrapped.message, Toast.LENGTH_LONG).show()
+    return
+}
+val text = unwrapped.text
             // Whole-clipboard JSON first, for the same reason as the file path above: a
             // pasted JSON config is one document over many lines, and every one of those
             // lines fails the `://` test that the loop below is made of.
