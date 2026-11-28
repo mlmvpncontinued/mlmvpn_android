@@ -32,6 +32,7 @@ import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
 import com.mlmvpn.scanner.R
 import com.mlmvpn.scanner.importer.ConfigDecryptor
+import com.mlmvpn.scanner.importer.DecryptorRegistry
 import com.mlmvpn.scanner.models.VpnNode
 import com.mlmvpn.scanner.ui.settings.Ios
 import com.mlmvpn.scanner.ui.settings.IosScreen
@@ -162,7 +163,7 @@ fun AddNodeScreen(
                     }
                     return@launch
                 }
-                val unwrapped = ConfigImporter.unwrap(rawText, uri.lastPathSegment ?: "import.txt")
+                val unwrapped = DecryptorRegistry.unwrap(rawText, uri.lastPathSegment ?: "import.txt")
 if (unwrapped.message != null) {
     withContext(Dispatchers.Main) {
         Toast.makeText(context, unwrapped.message, Toast.LENGTH_LONG).show()
@@ -214,7 +215,7 @@ val text = unwrapped.text
         val clip = clipboard.primaryClip
         if (clip != null && clip.itemCount > 0) {
             val raw = clip.getItemAt(0).text?.toString() ?: ""
-val unwrapped = ConfigImporter.unwrap(raw)
+val unwrapped = DecryptorRegistry.unwrap(raw)
 if (unwrapped.message != null) {
     Toast.makeText(context, unwrapped.message, Toast.LENGTH_LONG).show()
     return
