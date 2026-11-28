@@ -31,7 +31,6 @@ import androidx.compose.ui.unit.dp
 import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
 import com.mlmvpn.scanner.R
-import com.mlmvpn.scanner.importer.ConfigDecryptor
 import com.mlmvpn.scanner.importer.DecryptorRegistry
 import com.mlmvpn.scanner.models.VpnNode
 import com.mlmvpn.scanner.ui.settings.Ios
