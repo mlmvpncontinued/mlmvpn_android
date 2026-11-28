@@ -93,7 +93,7 @@ fun unwrap(content: String, fileName: String = "pasted.txt"): Unwrapped {
 
 /** Finds Xray-importable share links inside decrypted JSON/text. */
 object LinkExtractor {
-    private val schemes = listOf("vmess", "vless", "trojan", "ss", "hysteria2", "hy2", "tuic", "socks")
+    private val schemes = listOf("vmess", "vless", "trojan", "ss")
 
     fun isLink(s: String) = schemes.any { s.startsWith("$it://", ignoreCase = true) }
 
