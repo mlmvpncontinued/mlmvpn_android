@@ -71,6 +71,24 @@ object DecryptorRegistry {
 
     private fun matchScheme(pattern: String, proto: String): Boolean =
         if (pattern.endsWith("*")) proto.startsWith(pattern.dropLast(1)) else pattern == proto
+class Unwrapped(val text: String, val message: String? = null)
+
+/** Plain link text for AddNodeScreen's existing import code; [message] set = show it, import nothing. */
+fun unwrap(content: String, fileName: String = "pasted.txt"): Unwrapped {
+    val name = if (content.contains("v2box_export")) "pasted.v2box" else fileName
+    val (decryptor, proto, payload) = lookup(name, content)
+    decryptor ?: return Unwrapped(content)
+    if (decryptor.needsPassword(proto, payload))
+        return Unwrapped("", "This export is password protected (not supported yet)")
+    val r = try {
+        decryptor.decrypt(ImportRequest(name, content.toByteArray(Charsets.UTF_8), proto, payload))
+    } catch (e: DecryptException) {
+        return Unwrapped("", e.message ?: "Decryption failed")
+    }
+    r.blockedReason?.let { return Unwrapped("", it) }
+    if (r.links.isEmpty()) return Unwrapped("", "No V2Ray links found in this file")
+    return Unwrapped(r.links.joinToString("\n"))
+}
 }
 
 /** Finds Xray-importable share links inside decrypted JSON/text. */
