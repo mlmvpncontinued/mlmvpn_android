@@ -22,7 +22,6 @@ android {
             testCoverageEnabled = true
         }
     }
-    sourceSets.test.assets.srcDir '../test_data/src/test/assets/'
     publishing {
         singleVariant('release') {
             withSourcesJar()
@@ -43,7 +42,6 @@ dependencies {
     implementation 'androidx.media:media:' + androidxMediaVersion
     implementation 'androidx.core:core:' + androidxCoreVersion
     testImplementation 'com.squareup.okhttp3:mockwebserver:' + okhttpVersion
-    testImplementation project(modulePrefix + 'test-data')
     testImplementation project(modulePrefix + 'test-utils')
     testImplementation project(modulePrefix + 'test-utils-robolectric')
     testImplementation project(modulePrefix + 'lib-exoplayer')
