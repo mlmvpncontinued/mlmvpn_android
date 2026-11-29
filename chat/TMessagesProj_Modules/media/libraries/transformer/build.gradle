@@ -23,8 +23,6 @@ android {
     }
 
     sourceSets {
-        androidTest.assets.srcDir '../test_data/src/test/assets/'
-        test.assets.srcDir '../test_data/src/test/assets/'
     }
 
     lintOptions {
@@ -53,7 +51,6 @@ dependencies {
     testImplementation project(modulePrefix + 'lib-exoplayer-dash')
     testImplementation project(modulePrefix + 'test-utils-robolectric')
     testImplementation project(modulePrefix + 'test-utils')
-    testImplementation project(modulePrefix + 'test-data')
     testImplementation 'org.robolectric:robolectric:' + robolectricVersion
     testImplementation 'com.google.testparameterinjector:test-parameter-injector:' + testParameterInjectorVersion
     testImplementation 'com.google.truth:truth:' + truthVersion
