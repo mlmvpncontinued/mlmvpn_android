@@ -24,8 +24,6 @@ android {
     }
 
     sourceSets {
-        androidTest.assets.srcDir '../test_data/src/test/assets'
-        test.assets.srcDir '../test_data/src/test/assets/'
     }
 
     publishing {
@@ -46,7 +44,6 @@ dependencies {
     compileOnly 'org.jetbrains.kotlin:kotlin-annotations-jvm:' + kotlinAnnotationsVersion
     testImplementation project(modulePrefix + 'lib-exoplayer')
     testImplementation project(modulePrefix + 'test-utils')
-    testImplementation project(modulePrefix + 'test-data')
     testImplementation 'com.google.testparameterinjector:test-parameter-injector:' + testParameterInjectorVersion
     testImplementation 'org.robolectric:robolectric:' + robolectricVersion
     androidTestImplementation 'androidx.test:runner:' + androidxTestRunnerVersion
