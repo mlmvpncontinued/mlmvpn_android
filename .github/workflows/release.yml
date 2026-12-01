@@ -1,0 +1,113 @@
+name: Build & Release APK
+
+# Manually triggered. Fills in the release title, notes and metadata from the
+# Run workflow form, builds every ABI split, and publishes them as a GitHub
+# Release attached to the tag you name.
+#
+# The APKs come out named like mlmvpn-<version>-<abi>-<buildType>.apk (set in
+# app/build.gradle's applicationVariants block), one per ABI split plus a
+# universal build.
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag_name:
+        description: 'Release tag, e.g. v1.2.46 (created if it does not exist)'
+        required: true
+        type: string
+      release_name:
+        description: 'Release title'
+        required: true
+        type: string
+      release_body:
+        description: 'Release notes (Markdown)'
+        required: false
+        default: ''
+        type: string
+      build_type:
+        description: 'Build type'
+        required: false
+        default: 'debug'
+        type: choice
+        options:
+          - debug
+          - release
+      prerelease:
+        description: 'Mark as pre-release'
+        required: false
+        default: false
+        type: boolean
+      draft:
+        description: 'Save as draft (not published yet)'
+        required: false
+        default: false
+        type: boolean
+      make_latest:
+        description: 'Set as the latest release'
+        required: false
+        default: 'true'
+        type: choice
+        options:
+          - 'true'
+          - 'false'
+          - 'legacy'
+
+# Creating a release + uploading assets needs Contents: write on GITHUB_TOKEN.
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          lfs: true
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+
+      - name: Grant execute permission for gradlew
+        run: chmod +x gradlew
+
+      - name: Build APKs
+        run: |
+          if [ "${{ inputs.build_type }}" = "release" ]; then
+            # Release R8 + debug signing (project's -PmlmTestSign path): an
+            # optimized APK that still installs over debug builds. A real
+            # release keystore is not in CI; wire ANDROID_KEYSTORE_* secrets
+            # into app/build.gradle if you need a release-signed build.
+            ./gradlew assembleRelease -PmlmTestSign
+          else
+            ./gradlew assembleDebug
+          fi
+
+      - name: Collect APKs + checksums
+        run: |
+          set -e
+          mkdir -p artifacts
+          find app/build/outputs/apk -name '*.apk' -print -exec cp {} artifacts/ \;
+          # SHA-256 per APK, plus one combined file, so installs can be verified.
+          cd artifacts
+          sha256sum *.apk > SHA256SUMS.txt
+          echo "=== artifacts ===" && ls -lh
+
+      - name: Create release and upload APKs
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ inputs.tag_name }}
+          name: ${{ inputs.release_name }}
+          body: ${{ inputs.release_body }}
+          prerelease: ${{ inputs.prerelease }}
+          draft: ${{ inputs.draft }}
+          make_latest: ${{ inputs.make_latest }}
+          files: |
+            artifacts/*.apk
+            artifacts/SHA256SUMS.txt
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
