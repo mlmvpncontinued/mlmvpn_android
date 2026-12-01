@@ -8,15 +8,18 @@ on:
         description: 'Release tag, e.g. v1.2.46'
         required: true
         type: string
+
       release_name:
         description: 'Release title'
         required: true
         type: string
+
       release_body:
         description: 'Release notes (Markdown)'
         required: false
         default: ''
         type: string
+
       build_type:
         description: 'Build type'
         required: false
@@ -25,18 +28,21 @@ on:
         options:
           - debug
           - release
+
       prerelease:
         description: 'Mark as pre-release'
         required: false
         default: false
         type: boolean
+
       draft:
         description: 'Save as draft'
         required: false
         default: false
         type: boolean
+
       make_latest:
-        description: 'Set as latest release'
+        description: 'Set as the latest release'
         required: false
         default: 'true'
         type: choice
@@ -53,11 +59,13 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
+      # Checkout repository
       - name: Checkout
         uses: actions/checkout@v4
         with:
           lfs: true
 
+      # Java
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
@@ -65,27 +73,44 @@ jobs:
           java-version: '17'
           cache: gradle
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Install Android Build Tools
+      # Use the SDK already installed on GitHub's runner
+      - name: Locate Android SDK
         run: |
-          sdkmanager "build-tools;35.0.0"
+          set -e
 
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+
+          if [ ! -d "$SDK_ROOT/build-tools" ]; then
+            echo "ERROR: Android SDK Build Tools not found at $SDK_ROOT"
+            exit 1
+          fi
+
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+
+          echo "Android SDK: $SDK_ROOT"
+          ls "$SDK_ROOT/build-tools"
+
+      # Gradle
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
 
+      # Build
       - name: Build APKs
         run: |
+          set -e
+
           if [ "${{ inputs.build_type }}" = "release" ]; then
             ./gradlew assembleRelease -PmlmTestSign
           else
             ./gradlew assembleDebug
           fi
 
+      # Collect APKs
       - name: Collect APKs
         run: |
           set -e
+
           mkdir -p artifacts
 
           find app/build/outputs/apk \
@@ -93,32 +118,58 @@ jobs:
             -name '*.apk' \
             -exec cp {} artifacts/ \;
 
-          if ! ls artifacts/*.apk >/dev/null 2>&1; then
-            echo "ERROR: No APK files found!"
+          if ! compgen -G "artifacts/*.apk" > /dev/null; then
+            echo "ERROR: No APKs found!"
             exit 1
           fi
 
-          echo "=== APKs collected ==="
+          echo "Collected APKs:"
           ls -lh artifacts/
 
-      - name: Sign APKs with Android testkey
-        env:
-          TESTKEY_PK8_B64: ${{ secrets.TESTKEY_PK8_B64 }}
-          TESTKEY_X509_PEM_B64: ${{ secrets.TESTKEY_X509_PEM_B64 }}
+      # Download official AOSP testkey
+      - name: Download AOSP testkey
         run: |
           set -e
 
           mkdir -p signing
 
-          echo "$TESTKEY_PK8_B64" | base64 -d > signing/testkey.pk8
-          echo "$TESTKEY_X509_PEM_B64" | base64 -d > signing/testkey.x509.pem
+          BASE="https://android.googlesource.com/platform/build/+/refs/heads/main/target/product/security"
+
+          echo "Downloading testkey.pk8..."
+
+          curl -fsSL "$BASE/testkey.pk8?format=TEXT" \
+            | base64 -d > signing/testkey.pk8
+
+          echo "Downloading testkey.x509.pem..."
+
+          curl -fsSL "$BASE/testkey.x509.pem?format=TEXT" \
+            | base64 -d > signing/testkey.x509.pem
 
           test -s signing/testkey.pk8
           test -s signing/testkey.x509.pem
 
-          APKSIGNER="$ANDROID_HOME/build-tools/35.0.0/apksigner"
+          echo "AOSP testkey downloaded successfully!"
+
+      # Sign every APK
+      - name: Sign APKs with AOSP testkey
+        run: |
+          set -e
+
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" \
+            -type f \
+            -name apksigner \
+            | sort -V \
+            | tail -n 1)
+
+          if [ -z "$APKSIGNER" ]; then
+            echo "ERROR: apksigner not found!"
+            exit 1
+          fi
+
+          echo "Using: $APKSIGNER"
 
           for apk in artifacts/*.apk; do
+            echo ""
             echo "Signing: $apk"
 
             "$APKSIGNER" sign \
@@ -129,26 +180,33 @@ jobs:
 
             mv "${apk}.signed" "$apk"
 
-            echo "Verifying: $apk"
+            echo "Verifying signature..."
+
             "$APKSIGNER" verify --verbose "$apk"
+
+            echo "Successfully signed: $apk"
           done
 
           rm -rf signing
 
+      # Checksums
       - name: Generate SHA256 checksums
         run: |
           set -e
+
           cd artifacts
 
           sha256sum *.apk > SHA256SUMS.txt
 
-          echo "=== Final signed APKs ==="
+          echo "=== Final APKs ==="
           ls -lh
 
-          echo "=== SHA256 checksums ==="
+          echo ""
+          echo "=== SHA256SUMS ==="
           cat SHA256SUMS.txt
 
-      - name: Create release and upload signed APKs
+      # Release
+      - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ inputs.tag_name }}
