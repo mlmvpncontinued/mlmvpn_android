@@ -126,6 +126,7 @@ private fun connectCustomWireguardConfig(context: Context, cfg: WgConfigParser.P
     com.mlmvpn.scanner.utils.SafeStart.service(context, intent)
 }
 
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class, androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 private fun ImportWireguardDialog(onDismiss: () -> Unit, onConnect: (WgConfigParser.Parsed) -> Unit) {
     val strings = remember { WgImportStrings.get() }
