@@ -1,18 +1,11 @@
-name: Build & Release APK
 
-# Manually triggered. Fills in the release title, notes and metadata from the
-# Run workflow form, builds every ABI split, and publishes them as a GitHub
-# Release attached to the tag you name.
-#
-# The APKs come out named like mlmvpn-<version>-<abi>-<buildType>.apk (set in
-# app/build.gradle's applicationVariants block), one per ABI split plus a
-# universal build.
+name: Build & Release APK
 
 on:
   workflow_dispatch:
     inputs:
       tag_name:
-        description: 'Release tag, e.g. v1.2.46 (created if it does not exist)'
+        description: 'Release tag, e.g. v1.2.46'
         required: true
         type: string
       release_name:
@@ -38,12 +31,12 @@ on:
         default: false
         type: boolean
       draft:
-        description: 'Save as draft (not published yet)'
+        description: 'Save as draft'
         required: false
         default: false
         type: boolean
       make_latest:
-        description: 'Set as the latest release'
+        description: 'Set as latest release'
         required: false
         default: 'true'
         type: choice
@@ -52,13 +45,13 @@ on:
           - 'false'
           - 'legacy'
 
-# Creating a release + uploading assets needs Contents: write on GITHUB_TOKEN.
 permissions:
   contents: write
 
 jobs:
   build:
     runs-on: ubuntu-latest
+
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -72,32 +65,90 @@ jobs:
           java-version: '17'
           cache: gradle
 
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android Build Tools
+        run: |
+          sdkmanager "build-tools;35.0.0"
+
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
 
       - name: Build APKs
         run: |
           if [ "${{ inputs.build_type }}" = "release" ]; then
-            # Release R8 + debug signing (project's -PmlmTestSign path): an
-            # optimized APK that still installs over debug builds. A real
-            # release keystore is not in CI; wire ANDROID_KEYSTORE_* secrets
-            # into app/build.gradle if you need a release-signed build.
             ./gradlew assembleRelease -PmlmTestSign
           else
             ./gradlew assembleDebug
           fi
 
-      - name: Collect APKs + checksums
+      - name: Collect APKs
         run: |
           set -e
           mkdir -p artifacts
-          find app/build/outputs/apk -name '*.apk' -print -exec cp {} artifacts/ \;
-          # SHA-256 per APK, plus one combined file, so installs can be verified.
-          cd artifacts
-          sha256sum *.apk > SHA256SUMS.txt
-          echo "=== artifacts ===" && ls -lh
 
-      - name: Create release and upload APKs
+          find app/build/outputs/apk \
+            -type f \
+            -name '*.apk' \
+            -exec cp {} artifacts/ \;
+
+          if ! ls artifacts/*.apk >/dev/null 2>&1; then
+            echo "ERROR: No APK files found!"
+            exit 1
+          fi
+
+          echo "=== APKs collected ==="
+          ls -lh artifacts/
+
+      - name: Sign APKs with Android testkey
+        env:
+          TESTKEY_PK8_B64: ${{ secrets.TESTKEY_PK8_B64 }}
+          TESTKEY_X509_PEM_B64: ${{ secrets.TESTKEY_X509_PEM_B64 }}
+        run: |
+          set -e
+
+          mkdir -p signing
+
+          echo "$TESTKEY_PK8_B64" | base64 -d > signing/testkey.pk8
+          echo "$TESTKEY_X509_PEM_B64" | base64 -d > signing/testkey.x509.pem
+
+          test -s signing/testkey.pk8
+          test -s signing/testkey.x509.pem
+
+          APKSIGNER="$ANDROID_HOME/build-tools/35.0.0/apksigner"
+
+          for apk in artifacts/*.apk; do
+            echo "Signing: $apk"
+
+            "$APKSIGNER" sign \
+              --key signing/testkey.pk8 \
+              --cert signing/testkey.x509.pem \
+              --out "${apk}.signed" \
+              "$apk"
+
+            mv "${apk}.signed" "$apk"
+
+            echo "Verifying: $apk"
+            "$APKSIGNER" verify --verbose "$apk"
+          done
+
+          rm -rf signing
+
+      - name: Generate SHA256 checksums
+        run: |
+          set -e
+          cd artifacts
+
+          sha256sum *.apk > SHA256SUMS.txt
+
+          echo "=== Final signed APKs ==="
+          ls -lh
+
+          echo "=== SHA256 checksums ==="
+          cat SHA256SUMS.txt
+
+      - name: Create release and upload signed APKs
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ inputs.tag_name }}
