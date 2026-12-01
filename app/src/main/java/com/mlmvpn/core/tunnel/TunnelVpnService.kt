@@ -1769,6 +1769,39 @@ class TunnelVpnService : VpnService(), TunnelEngine.CoreCallback, PsiphonTunnel.
 
     override fun getPsiphonConfig(): String = psiphonConfigJson
 
+    private fun putCdnFronting(json: org.json.JSONObject, customIpList: String, customSni: String) {
+        fun arr(vararg v: String) = org.json.JSONArray().apply { v.forEach { put(it) } }
+        fun normalizedSni() = customSni.split(Regex("[\\s,;]+")).map { it.trim().lowercase() }.firstOrNull { it.isNotEmpty() } ?: ""
+
+        val overrides = org.json.JSONArray()
+        val edgeSni = normalizedSni()
+        val edgeIps = listOf("23.215.0.206", "23.215.0.203", "23.212.250.91", "23.212.250.78",
+            "23.12.147.13", "23.12.147.29", "23.73.207.8", "23.73.207.15", "92.123.102.43")
+        edgeIps.forEachIndexed { i, ip ->
+            val sni = edgeSni.ifEmpty { ip }
+            overrides.put(org.json.JSONObject().apply {
+                put("OverrideID", "edge-$i")
+                put("MatchDialAddressRegexes", arr(".*"))
+                put("DialAddresses", arr(ip))
+                put("SNIServerName", sni)
+                put("VerifyServerNames", arr(sni, ip, "a248.e.akamai.net", "a.akamaized.net", "a.akamaihd.net"))
+                put("ALPNProtocols", arr("http/1.1"))
+                put("TLSProfile", "Chrome-83")
+            })
+        }
+        json.put("FrontedMeekDialOverrides", overrides)
+        json.put("FrontedMeekDialOverridesProbability", 1.0)
+        json.put("FrontedMeekCDNScanUseBuiltInSpec", true)
+
+        val ipCandidates = customIpList.split(Regex("[\\s,;]+")).map { it.trim() }.filter { it.isNotEmpty() }
+        if (ipCandidates.isNotEmpty()) {
+            json.put("FrontedMeekCDNScanSpec", org.json.JSONObject().apply {
+                put("IPCandidates", org.json.JSONArray(ipCandidates))
+                if (edgeSni.isNotEmpty()) put("SNIServerNames", arr(edgeSni))
+            })
+        }
+    }
+
     private fun buildPsiphonConfig(): String {
         // Fixed port so the TUN can be pre-created before Psiphon starts.
         val socksPort = CoreConfig.socksPort(this)
@@ -1878,6 +1911,14 @@ class TunnelVpnService : VpnService(), TunnelEngine.CoreCallback, PsiphonTunnel.
             // fixed, so a rotation only kills in-flight upstream sockets and lwIP
             // resets those flows individually instead of dropping the interface.
         }
+
+        // CDN fronting (Fastly/Akamai edge IPs + optional custom IPs/SNI), ported from
+        // shirokhorshid/shirokhorshid-android's TunnelManager. Empty strings here = built-in
+        // edge overrides only; pass user-entered IPs/SNI when a UI for them exists. To force
+        // fronted-meek-only, also set LimitTunnelProtocols near here:
+        //   json.put("LimitTunnelProtocols", org.json.JSONArray(listOf(
+        //       "FRONTED-MEEK-CDN-OSSH","FRONTED-MEEK-CDN-HTTP-OSSH","FRONTED-MEEK-CDN-QUIC-OSSH")))
+        putCdnFronting(config, "", "")
 
         // Apply the current rung of the escalation ladder. Each rung overrides
         // protocol selection and worker-pool sizing on top of the base config,
