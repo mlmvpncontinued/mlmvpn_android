@@ -1,0 +1,96 @@
+name: Build & add SlipNet core AAR
+
+# Builds SlipNet's gomobile AAR (noizdns + vaydns + soar + snowflake) from source,
+# repackages its gomobile runtime (go->sl, libgojni->libsljni) so it does not collide
+# with libv2ray (go/libgojni) or psiphon-ns (pg/libpgjni), and commits the result to
+# app/libs/slipnet-core.aar on main. Run manually after a SlipNet core bump.
+#
+# NOTE: this file lives under .github/workflows/, so pushing it needs a PAT with the
+# `workflow` scope (Actions read+write), not just Contents:write.
+
+on:
+  workflow_dispatch:
+    inputs:
+      slipnet_ref:
+        description: 'SlipNet ref (tag/branch/SHA) to build from'
+        required: false
+        default: 'main'
+        type: string
+
+permissions:
+  contents: write   # commit the built AAR back to main
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout this repo
+        uses: actions/checkout@v4
+
+      - name: Checkout SlipNet (with submodules)
+        run: |
+          set -e
+          git clone --recurse-submodules https://github.com/anonvector/SlipNet.git /tmp/slipnet
+          cd /tmp/slipnet
+          if [ "${{ inputs.slipnet_ref }}" != "main" ]; then
+            git fetch --depth 1 origin "${{ inputs.slipnet_ref }}"
+            git checkout "${{ inputs.slipnet_ref }}"
+            git submodule update --init --recursive
+          fi
+          echo "SlipNet HEAD: $(git rev-parse --short HEAD)"
+          echo "submodules:" && git submodule status
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.26'
+          cache: false
+
+      - name: Set up Android NDK
+        uses: nttld/setup-ndk@v1
+        id: ndk
+        with:
+          ndk-version: r27c
+
+      - name: Install gomobile
+        env:
+          ANDROID_NDK_HOME: ${{ steps.ndk.outputs.ndk-path }}
+        run: |
+          go install golang.org/x/mobile/cmd/gomobile@latest
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+          gomobile init || true
+
+      - name: Build the SlipNet gomobile AAR (full)
+        working-directory: /tmp/slipnet
+        env:
+          ANDROID_NDK_HOME: ${{ steps.ndk.outputs.ndk-path }}
+        run: |
+          make -C gomobile-build build-full
+          ls -lh app/libs/golibs-full.aar
+
+      - name: Repackage (go->sl, libgojni->libsljni)
+        run: |
+          python3 scripts/repackage-slipnet-aar.py /tmp/slipnet/app/libs/golibs-full.aar
+          ls -lh /tmp/slipnet/app/libs/golibs-full-ns.aar
+
+      - name: Copy repackaged AAR into app/libs/
+        run: |
+          mkdir -p app/libs
+          cp /tmp/slipnet/app/libs/golibs-full-ns.aar app/libs/slipnet-core.aar
+          ls -lh app/libs/
+
+      - name: Commit AAR to main
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add app/libs/slipnet-core.aar
+          if git diff --cached --quiet; then
+            echo "No changes — AAR already up to date."
+          else
+            git commit -m "Add SlipNet core AAR (gomobile golibs-full, repackaged -ns)
+
+          Built from anonvector/SlipNet@${{ inputs.slipnet_ref }} via gomobile-build/Makefile
+          (noizdns + vaydns + soar + snowflake). Repackaged go->sl, libgojni->libsljni to
+          coexist with libv2ray (go/libgojni) and psiphon-ns (pg/libpgjni)."
+            git push "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" HEAD:main
+          fi

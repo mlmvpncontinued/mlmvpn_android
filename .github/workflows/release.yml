@@ -91,6 +91,30 @@ jobs:
           echo "Android SDK: $SDK_ROOT"
           ls "$SDK_ROOT/build-tools"
 
+      # NDK r27+ for the mlm-chat Rust core (build-native.sh requires it)
+      - name: Set up Android NDK
+        uses: nttld/setup-ndk@v1
+        id: ndk
+        with:
+          ndk-version: r27c
+
+      # Rust + cargo-ndk to build libmlmchat.so (Gereh messenger core)
+      - name: Set up Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi
+      - name: Install cargo-ndk
+        run: cargo install cargo-ndk --locked
+
+      # Build the Gereh (mlm-chat) native core for BOTH ABIs (arm64-v8a +
+      # armeabi-v7a) into mlm-chat/android/core/src/main/jniLibs/<abi>/libmlmchat.so,
+      # so the Gradle assemble step below packages it. Without this, release APKs
+      # ship without the messenger native library and Gereh crashes on load.
+      - name: Build mlm-chat native core
+        env:
+          ANDROID_NDK_HOME: ${{ steps.ndk.outputs.ndk-path }}
+        run: bash mlm-chat/android/scripts/build-native.sh
+
       # Gradle
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
