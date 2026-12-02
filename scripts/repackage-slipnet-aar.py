@@ -332,7 +332,7 @@ def rewrite_classes_jar(path, report):
         # `go/Seq.class` and friends must also MOVE, or the class file would declare
         # pg/Seq while living at go/Seq.class and the loader would never find it.
         if name.startswith("go/"):
-            name = "pg/" + name[3:]
+            name = "sl/" + name[3:]
             report["moved"] += 1
         patched.append((name, data))
 
@@ -388,7 +388,7 @@ def main(argv):
         if os.path.exists(rules):
             text = open(rules, encoding="utf-8").read()
             open(rules, "w", encoding="utf-8").write(
-                text.replace("class go.", "class pg.")
+                text.replace("class go.", "class sl.")
             )
 
         with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as out:
@@ -402,7 +402,7 @@ def main(argv):
     # --- verification, printed rather than assumed ---
     print(f"wrote {target}")
     print(f"  class-file substitutions : {report['class_subs']}")
-    print(f"  go/ -> pg/ entries moved : {report['moved']}")
+    print(f"  go/ -> sl/ entries moved : {report['moved']}")
     for abi, n, nsym in report["so"]:
         print(f"  {abi:12} native subs  : {n}  (DT_HASH rebuilt over {nsym} symbols, lookup verified)")
 
