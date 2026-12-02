@@ -64,8 +64,8 @@ import zipfile
 
 # The rename. Both halves are the same length; see the module docstring for why that is
 # load-bearing rather than a coincidence.
-OLD_PKG, NEW_PKG = b"go", b"pg"
-OLD_LIB, NEW_LIB = "gojni", "pgjni"
+OLD_PKG, NEW_PKG = b"go", b"sl"
+OLD_LIB, NEW_LIB = "gojni", "sljni"
 
 # Applied to .class files. `go/error` is here and NOT in SO_SUBS; that asymmetry is the
 # point of the note in the docstring.
