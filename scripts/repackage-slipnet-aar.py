@@ -70,9 +70,9 @@ OLD_LIB, NEW_LIB = "gojni", "sljni"
 # Applied to .class files. `go/error` is here and NOT in SO_SUBS; that asymmetry is the
 # point of the note in the docstring.
 CLASS_SUBS = [
-    (b"go/Seq", b"pg/Seq"),
-    (b"go/Universe", b"pg/Universe"),
-    (b"go/error", b"pg/error"),
+    (b"go/Seq", b"sl/Seq"),
+    (b"go/Universe", b"sl/Universe"),
+    (b"go/error", b"sl/error"),
     (OLD_LIB.encode(), NEW_LIB.encode()),
 ]
 
@@ -80,10 +80,10 @@ CLASS_SUBS = [
 # strings. The two sets are disjoint byte sequences (`Java_go_Seq` has an underscore where
 # `go/Seq` has a slash), so the order between them does not matter.
 SO_SUBS = [
-    (b"Java_go_Seq", b"Java_pg_Seq"),
-    (b"Java_go_Universe", b"Java_pg_Universe"),
-    (b"go/Seq", b"pg/Seq"),
-    (b"go/Universe", b"pg/Universe"),
+    (b"Java_go_Seq", b"Java_sl_Seq"),
+    (b"Java_go_Universe", b"Java_sl_Universe"),
+    (b"go/Seq", b"sl/Seq"),
+    (b"go/Universe", b"sl/Universe"),
 ]
 
 
@@ -373,7 +373,7 @@ def main(argv):
             data, n = substitute(data, SO_SUBS)
             # The names are right now; the index that finds them is not. See rebuild_sysv_hash.
             data, nsym = rebuild_sysv_hash(data)
-            for probe in (b"Java_pg_Seq_init", b"Java_pg_Seq_setContext"):
+            for probe in (b"Java_sl_Seq_init", b"Java_sl_Seq_setContext"):
                 if not hash_lookup(data, probe):
                     raise SystemExit(f"{abi}: {probe.decode()} is not reachable through DT_HASH")
             if hash_lookup(data, b"Java_go_Seq_init"):
