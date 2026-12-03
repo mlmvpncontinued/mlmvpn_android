@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -52,7 +53,7 @@ import androidx.compose.ui.unit.sp
  * at the naive 20% reads noticeably squarer than the real thing. 26% is the closest a circular
  * corner gets to the same optical weight at these sizes.
  */
-private val Squircle = RoundedCornerShape(percent = 26)
+private val Squircle = RoundedCornerShape(percent = 50)
 
 /**
  * The white label under an icon has to stay readable over ten different backdrops AND over
@@ -126,7 +127,7 @@ private fun TextTag(text: String, size: Dp, modifier: Modifier = Modifier) {
             .height(h)
             .shadow(elevation = 2.dp, shape = RoundedCornerShape(50), clip = false)
             .clip(RoundedCornerShape(50))
-            .background(Color(0xFFFF3B30))
+            .background(MaterialTheme.colorScheme.error)
             .padding(horizontal = 7.dp),
         contentAlignment = Alignment.Center,
     ) {
@@ -154,7 +155,7 @@ private fun CountBadge(count: Int, size: Dp, modifier: Modifier = Modifier) {
             .widthIn(min = d)
             .shadow(elevation = 2.dp, shape = CircleShape, clip = false)
             .clip(RoundedCornerShape(50))
-            .background(Color(0xFFFF3B30))
+            .background(MaterialTheme.colorScheme.error)
             .padding(horizontal = 5.dp),
         contentAlignment = Alignment.Center,
     ) {
@@ -191,14 +192,10 @@ private fun RunningLamp(size: Dp, modifier: Modifier = Modifier) {
             .size(dot)
             .shadow(elevation = 3.dp, shape = CircleShape, clip = false)
             .clip(CircleShape)
-            .background(Color(0xFF0B0B0C))
+            .background(MaterialTheme.colorScheme.surface)
             .padding(2.dp)
             .clip(CircleShape)
-            .background(
-                Brush.verticalGradient(
-                    listOf(Color(0xFF5AF08A), Color(0xFF2FBF5C))
-                )
-            ),
+            .background(MaterialTheme.colorScheme.primary),
     )
 }
 
@@ -242,14 +239,7 @@ internal fun TileFace(
             .size(size)
             .shadow(elevation = elevation, shape = Squircle, clip = false)
             .clip(Squircle)
-            .background(
-                Brush.verticalGradient(
-                    listOf(
-                        lerp(app.tint, Color.White, 0.18f),
-                        lerp(app.tint, Color.Black, 0.14f),
-                    )
-                )
-            ),
+            .background(app.tint),
         contentAlignment = Alignment.Center,
     ) {
         Icon(
