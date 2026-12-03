@@ -10,6 +10,10 @@
 -keep class com.mlmvpn.** { *; }
 -keep class com.therealaleph.** { *; }
 -keepclassmembers class com.mlmvpn.** { *; }
+# SlipNet core AAR (from SlipNet's minified release APK): sl.* gomobile classes carry dead
+# references to obfuscated SlipNet-app classes (e.g. m.t0) not present in the AAR. Never
+# called at runtime; suppress R8's missing-class errors.
+-dontwarn m.t0
 
 # --- Native Xray core (also declared by the AAR's own consumer rules) -------
 -keep class go.** { *; }
