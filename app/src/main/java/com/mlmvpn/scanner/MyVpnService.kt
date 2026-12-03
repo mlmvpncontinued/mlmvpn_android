@@ -318,6 +318,7 @@ class MyVpnService : VpnService() {
                     if (expected != null && expected != activeGameSessionId) return@launch
                     try { currentEngine?.stop() } catch (e: Exception) {}
                     currentEngine = null
+                    try { com.mlmvpn.scanner.engines.slipnet.SlipNetEngine.stop() } catch (e: Exception) {}
                     try { vpnInterface?.close() } catch (e: Exception) {}
                     vpnInterface = null
                 }
@@ -378,7 +379,42 @@ class MyVpnService : VpnService() {
         setupScreenReceiver()
         startTrafficMonitor()
         startAutoSwitchMonitor()
-        
+
+        // SlipNet: a slipnet-enc:// config, handled before the NODE_URI/Xray path. The
+        // SlipNetScreen hands the config here as SLIPNET_CONFIG; we parse it, establish the
+        // VPN TUN (setupVpn), and start the gomobile DnsttClient + Tun2SocksManager bridge.
+        val slipnetConfig = intent?.getStringExtra("SLIPNET_CONFIG")
+        if (slipnetConfig != null) {
+            serviceScope.launch {
+                xrayMutex.withLock {
+                    try {
+                        val profile = com.mlmvpn.scanner.engines.slipnet.SlipNetEngine.parse(slipnetConfig)
+                        if (!profile.isConnectable) {
+                            Log.w("MyVpnService", "SlipNet profile version ${profile.version} not connectable")
+                            connectionPhaseFlow.value = Phase.IDLE
+                            isRunning = false
+                            return@launch
+                        }
+                        setupVpn()
+                        val fd = vpnInterface
+                        if (fd == null) {
+                            connectionPhaseFlow.value = Phase.IDLE
+                            isRunning = false
+                            return@launch
+                        }
+                        com.mlmvpn.scanner.engines.slipnet.SlipNetEngine.start(fd, profile)
+                        connectedNodeId = "slipnet"
+                        connectionPhaseFlow.value = Phase.CONNECTED
+                    } catch (e: Exception) {
+                        Log.e("MyVpnService", "SlipNet connect failed", e)
+                        connectionPhaseFlow.value = Phase.IDLE
+                        isRunning = false
+                    }
+                }
+            }
+            return START_STICKY
+        }
+
         val nodeUri = intent?.getStringExtra("NODE_URI") ?: return START_NOT_STICKY
         val isProxyMode = intent.getBooleanExtra("PROXY_MODE", false)
         // Validated, not merely parsed: a caller could pass a number that is legal as an int but
