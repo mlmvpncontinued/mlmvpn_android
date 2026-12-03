@@ -193,6 +193,9 @@ object HomeDestinations {
         // «NPV»: the user's NPV Tunnel files and configs, and free ones -- beside Outline, the other
         // collection of other people's servers. The owner's logo file (docs/URNETWORK-NPV-PLAN.md 15.7).
         HomeApp("npv",               R.string.home_npv,           Icons.Default.VpnKey,        Green, imageRes = R.drawable.ic_app_npv),
+        // SlipNet: DNS-tunnel configs (DNSTT/NoizDNS/VayDNS/Soar). Paste a slipnet-enc:// config,
+        // decrypt it, and connect through the gomobile core in app/libs/slipnet-core.aar.
+        HomeApp("slipnet",           R.string.home_slipnet,       Icons.Default.Hub,           Indigo),
         // «پروکسی تلگرام»: Telegram's official WEB proxy on the user's own Cloudflare account
         // (Workers or Pages), built, tested and added to Telegram in a tap. A tool, not a way to
         // connect the phone, so Scout leaves it out (see ScoutRegistry.EXCLUDED).
