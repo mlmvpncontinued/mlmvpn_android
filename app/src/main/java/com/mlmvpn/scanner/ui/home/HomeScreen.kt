@@ -46,6 +46,7 @@ import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Upload
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -524,8 +525,8 @@ private fun HomeStatusStrip(
     editMode: Boolean,
     onDone: () -> Unit,
 ) {
-    val green = Color(0xFF34C759)
-    val muted = Color(0xFFB9BDC2)
+    val green = MaterialTheme.colorScheme.primary
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
 
     Row(
         modifier = Modifier
