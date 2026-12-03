@@ -196,6 +196,9 @@ object HomeDestinations {
         // SlipNet: DNS-tunnel configs (DNSTT/NoizDNS/VayDNS/Soar). Paste a slipnet-enc:// config,
         // decrypt it, and connect through the gomobile core in app/libs/slipnet-core.aar.
         HomeApp("slipnet",           R.string.home_slipnet,       Icons.Default.Hub,           Indigo),
+        // CottenDns: DNS-tunnel (UDP/TCP/DoT/DoH). Paste a client_config.toml, run the shipped
+        // libcottendns_client.so via the linker, bridge its SOCKS5 port into the VPN.
+        HomeApp("cottendns",         R.string.home_cottendns,     Icons.Default.Public,        Teal),
         // «پروکسی تلگرام»: Telegram's official WEB proxy on the user's own Cloudflare account
         // (Workers or Pages), built, tested and added to Telegram in a tap. A tool, not a way to
         // connect the phone, so Scout leaves it out (see ScoutRegistry.EXCLUDED).
