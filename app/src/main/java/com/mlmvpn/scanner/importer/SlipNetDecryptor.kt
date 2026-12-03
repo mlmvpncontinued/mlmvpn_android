@@ -54,6 +54,20 @@ object SlipNetDecryptor : ConfigDecryptor {
         }
     }
 
+    /**
+     * Decrypt a slipnet(-enc|-bundle-enc):// config and return the raw pipe-delimited fields
+     * (no [parseProfile] formatting), so an engine can read structured values.
+     */
+    fun rawFields(config: String, password: String? = null): List<String> {
+        val (proto, payload) = DecryptorRegistry.splitContent(config)
+        val raw = when (proto) {
+            "slipnet" -> String(b64(payload.trim()), Charsets.UTF_8)
+            "slipnet-bundle-enc" -> decryptBundle(payload.trim(), password ?: throw DecryptException("password required"))
+            else -> decryptBlob(payload.trim()) // slipnet-enc
+        }
+        return raw.trimEnd('|').split('|')
+    }
+
     /** slipnet-enc: data[0]=version, data[1:13]=nonce, data[13:]=ciphertext+tag. Fixed key. */
     private fun decryptBlob(blob: String): String {
         val data = b64(blob)
