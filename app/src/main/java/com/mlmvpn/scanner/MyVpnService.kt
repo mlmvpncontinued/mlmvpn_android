@@ -319,6 +319,7 @@ class MyVpnService : VpnService() {
                     try { currentEngine?.stop() } catch (e: Exception) {}
                     currentEngine = null
                     try { com.mlmvpn.scanner.engines.slipnet.SlipNetEngine.stop() } catch (e: Exception) {}
+                    try { com.mlmvpn.scanner.engines.cottendns.CottenDnsEngine.stop() } catch (e: Exception) {}
                     try { vpnInterface?.close() } catch (e: Exception) {}
                     vpnInterface = null
                 }
@@ -407,6 +408,32 @@ class MyVpnService : VpnService() {
                         connectionPhaseFlow.value = Phase.CONNECTED
                     } catch (e: Exception) {
                         Log.e("MyVpnService", "SlipNet connect failed", e)
+                        connectionPhaseFlow.value = Phase.IDLE
+                        isRunning = false
+                    }
+                }
+            }
+            return START_STICKY
+        }
+
+        // CottenDns: a TOML client_config.toml, run via the shipped libcottendns_client.so.
+        val cottenConfig = intent?.getStringExtra("COTTEN_CONFIG")
+        if (cottenConfig != null) {
+            serviceScope.launch {
+                xrayMutex.withLock {
+                    try {
+                        setupVpn()
+                        val fd = vpnInterface
+                        if (fd == null) {
+                            connectionPhaseFlow.value = Phase.IDLE
+                            isRunning = false
+                            return@launch
+                        }
+                        com.mlmvpn.scanner.engines.cottendns.CottenDnsEngine.start(applicationContext, cottenConfig, fd)
+                        connectedNodeId = "cottendns"
+                        connectionPhaseFlow.value = Phase.CONNECTED
+                    } catch (e: Exception) {
+                        Log.e("MyVpnService", "CottenDns connect failed", e)
                         connectionPhaseFlow.value = Phase.IDLE
                         isRunning = false
                     }
