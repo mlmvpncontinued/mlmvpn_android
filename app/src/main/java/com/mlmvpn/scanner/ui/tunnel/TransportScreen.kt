@@ -35,6 +35,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Article
 import androidx.compose.material.icons.filled.Hub
 import androidx.compose.material.icons.filled.Language
@@ -131,6 +132,21 @@ fun TransportScreen(
     detail: (@Composable () -> Unit)? = null,
 ) {
     val context = LocalContext.current
+
+    // WireGuard: the custom-config import dialog (paste a .conf / scan a QR), opened from
+    // the WIREGUARD branch of the settings rows below. This is the reachable home of the
+    // import that previously lived in the unreachable ui/WireguardTab.kt.
+    var showWgImport by remember { mutableStateOf(false) }
+    val wgConnect = rememberWgImportLauncher()
+    if (showWgImport) {
+        ImportWireguardDialog(
+            onDismiss = { showWgImport = false },
+            onConnect = { parsed ->
+                showWgImport = false
+                wgConnect(parsed)
+            },
+        )
+    }
 
     // «URnetwork»: until there is an account, the screen is URnetwork's terms and one button --
     // nothing else; the connect screen comes once the account is made.
@@ -329,6 +345,22 @@ fun TransportScreen(
         // that is otherwise nothing at all: their defaults are the answer until something is
         // wrong, and then the advanced page is where to go.
         when (transport) {
+            // Custom WireGuard/AmneziaWG config: paste a .conf or scan a QR. The dialog lives
+            // in WgImport.kt; the row is here so it sits with the transport's other settings.
+            Transport.WIREGUARD -> {
+                SettingsSectionHeader(WgImportStrings.get().title)
+                SettingsGroup {
+                    SettingsRow(
+                        title = WgImportStrings.get().title,
+                        icon = Icons.Default.Add,
+                        tint = Ios.Green,
+                        value = WgImportStrings.get().paste,
+                        onClick = { showWgImport = true },
+                    )
+                }
+                Footer(WgImportStrings.get().hint)
+            }
+
             Transport.PSIPHON -> {
                 PsiphonMethodRows(onOpenPage)
                 SettingsSectionHeader(S(R.string.exit_country))
