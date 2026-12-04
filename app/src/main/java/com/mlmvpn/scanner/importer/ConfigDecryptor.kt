@@ -37,7 +37,19 @@ interface ConfigDecryptor {
 }
 
 object DecryptorRegistry {
-    private val all: List<ConfigDecryptor> = listOf(V2BoxDecryptor, ZedSecureDecryptor, SlipNetDecryptor)
+    private val all: List<ConfigDecryptor> = listOf(
+        V2BoxDecryptor,
+        ZedSecureDecryptor,
+        SlipNetDecryptor,
+        HatDecryptor,
+        NetModDecryptor,
+        DarkTunnelDecryptor,
+        BpfDecryptor,
+        TlsTunnelDecryptor,
+        HappDecryptor,
+        SocksIpDecryptor,
+        HttpCustomDecryptor,
+    )
 
     fun find(fileName: String, proto: String): ConfigDecryptor? {
         val dot = fileName.lastIndexOf('.')
