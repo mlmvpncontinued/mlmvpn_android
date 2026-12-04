@@ -320,6 +320,9 @@ class MyVpnService : VpnService() {
                     currentEngine = null
                     try { com.mlmvpn.scanner.engines.slipnet.SlipNetEngine.stop() } catch (e: Exception) {}
                     try { com.mlmvpn.scanner.engines.cottendns.CottenDnsEngine.stop() } catch (e: Exception) {}
+                    try { com.mlmvpn.scanner.engines.zapret.ZapretInterceptor.stop() } catch (e: Exception) {}
+                    try { com.mlmvpn.scanner.engines.injector.HttpInjectorServer.stop() } catch (e: Exception) {}
+                    try { com.mlmvpn.core.tunnel.Tun2SocksManager.stop() } catch (e: Exception) {}
                     try { vpnInterface?.close() } catch (e: Exception) {}
                     vpnInterface = null
                 }
@@ -434,6 +437,48 @@ class MyVpnService : VpnService() {
                         connectionPhaseFlow.value = Phase.CONNECTED
                     } catch (e: Exception) {
                         Log.e("MyVpnService", "CottenDns connect failed", e)
+                        connectionPhaseFlow.value = Phase.IDLE
+                        isRunning = false
+                    }
+                }
+            }
+            return START_STICKY
+        }
+
+        // Zapret: DPI-evasion SOCKS5 server. Config resolved from preferences via
+        // ZapretConfig.resolve(ctx); the engine publishes a 127.0.0.1:<port> SOCKS5
+        // upstream that we bridge the TUN onto via Tun2SocksManager -- same pattern
+        // as SlipNetEngine.start, but the bridge call lives here (not in the engine)
+        // because ZapretInterceptor.start takes no tunFd.
+        val zapretConfig = intent?.getStringExtra("ZAPRET_CONFIG")
+        if (zapretConfig != null) {
+            serviceScope.launch {
+                xrayMutex.withLock {
+                    try {
+                        val ctx = applicationContext
+                        val resolved = com.mlmvpn.scanner.engines.zapret.ZapretConfig.resolve(ctx)
+                        val port = com.mlmvpn.scanner.engines.zapret.ZapretConfig.listenPort(ctx)
+                        setupVpn()
+                        val fd = vpnInterface
+                        if (fd == null) {
+                            connectionPhaseFlow.value = Phase.IDLE
+                            isRunning = false
+                            return@launch
+                        }
+                        if (!com.mlmvpn.scanner.engines.zapret.ZapretInterceptor.start(port, resolved)) {
+                            Log.e("MyVpnService", "Zapret engine failed to start")
+                            connectionPhaseFlow.value = Phase.FAILED
+                            isRunning = false
+                            connectedNodeId = null
+                            stopSelf()
+                            return@launch
+                        }
+                        runtimeSocksPort = port
+                        com.mlmvpn.core.tunnel.Tun2SocksManager.start(fd, port)
+                        connectedNodeId = "zapret"
+                        connectionPhaseFlow.value = Phase.CONNECTED
+                    } catch (e: Exception) {
+                        Log.e("MyVpnService", "Zapret connect failed", e)
                         connectionPhaseFlow.value = Phase.IDLE
                         isRunning = false
                     }
@@ -1499,6 +1544,12 @@ class MyVpnService : VpnService() {
                     currentEngine?.stop()
                 } catch (e: Exception) {}
                 currentEngine = null
+
+                try { com.mlmvpn.scanner.engines.slipnet.SlipNetEngine.stop() } catch (e: Exception) {}
+                try { com.mlmvpn.scanner.engines.cottendns.CottenDnsEngine.stop() } catch (e: Exception) {}
+                try { com.mlmvpn.scanner.engines.zapret.ZapretInterceptor.stop() } catch (e: Exception) {}
+                try { com.mlmvpn.scanner.engines.injector.HttpInjectorServer.stop() } catch (e: Exception) {}
+                try { com.mlmvpn.core.tunnel.Tun2SocksManager.stop() } catch (e: Exception) {}
 
                 try {
                     vpnInterface?.close()
