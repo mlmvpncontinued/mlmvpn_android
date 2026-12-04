@@ -185,6 +185,9 @@ object ActiveEngines {
             id == com.mlmvpn.scanner.engines.windscribe.WindscribeEngine.NODE_ID -> "windscribe"
             id == com.mlmvpn.scanner.engines.outline.OutlineEngine.NODE_ID -> "outline"
             id == com.mlmvpn.scanner.engines.npv.NpvEngine.NODE_ID -> "npv"
+            // Zapret + HTTP Injector have their own tiles, not the V2Ray tile.
+            id == "zapret" -> "zapret"
+            id == "injector" -> "injector"
             id == com.mlmvpn.scanner.engines.amnezia.AmzEngine.NODE_ID ->
                 if (amzServer == PROTON_PENDING || (amzServer != null && amzServer in com.mlmvpn.scanner.engines.proton.ProtonEngine.storedIds(context))) "proton"
                 // Windscribe's WireGuard is the Amnezia engine's tunnel on a node imported for it.

@@ -4618,6 +4618,8 @@
     <string name="home_npv">NPV</string>
     <string name="home_slipnet">SlipNet</string>
     <string name="home_cottendns">CottenDns</string>
+    <string name="home_zapret">Zapret</string>
+    <string name="home_injector">HTTP Injector</string>
     <string name="home_geph">گف</string>
     <string name="geph">گف</string>
     <string name="geph_tagline">شبکهٔ خودِ گف: سرورهایی در ده‌ها شهر، از راه پل‌های مبهم‌شده و بروکری که با بستن یک آدرس بسته نمی‌شود.</string>

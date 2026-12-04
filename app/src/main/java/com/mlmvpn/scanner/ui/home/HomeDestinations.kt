@@ -199,6 +199,13 @@ object HomeDestinations {
         // CottenDns: DNS-tunnel (UDP/TCP/DoT/DoH). Paste a client_config.toml, run the shipped
         // libcottendns_client.so via the linker, bridge its SOCKS5 port into the VPN.
         HomeApp("cottendns",         R.string.home_cottendns,     Icons.Default.Public,        Teal),
+        // Zapret: DPI-evasion SOCKS5 interceptor (user-space port of bol-van/zapret2's
+        // strategies). Picks a preset (YouTube / Discord / ChatGPT / Meta / Auto / Custom) and
+        // connects direct -- no upstream tunnel, the DPI tricks must reach the wire.
+        HomeApp("zapret",            R.string.home_zapret,        Icons.Default.Shield,        Indigo),
+        // HTTP Injector: local HTTP CONNECT proxy that rewrites request headers and chains
+        // into Xray's HTTP inbound. A switch, not a connect -- runs alongside the current engine.
+        HomeApp("injector",          R.string.home_injector,      Icons.Default.SwapHoriz,     Purple),
         // «پروکسی تلگرام»: Telegram's official WEB proxy on the user's own Cloudflare account
         // (Workers or Pages), built, tested and added to Telegram in a tap. A tool, not a way to
         // connect the phone, so Scout leaves it out (see ScoutRegistry.EXCLUDED).
@@ -303,6 +310,7 @@ object HomeDestinations {
         "psiphon", "tor", "geph", "lantern", "urnetwork", "quick", "mae", "flux", "fenix",
         "amnezia", "proton", "windscribe", "outline", "npv", "github", "freeconfig", "tgproxy",
         "game", "vpngate", "openvpn", "configstudio", "widgetstudio",
+        "zapret", "injector",
         "store", "antisanction", "iran", "fronting",
         "@tools", "emergency_2", "emergency_3",
     )
@@ -323,7 +331,7 @@ object HomeDestinations {
 
     fun categoryOf(id: String): Category? = when (id) {
         "masque", "wireguard", "warp_on_warp", "warp", "psiphon", "tor", "geph", "lantern", "urnetwork", "quick", "mae", "flux", "fenix",
-        "amnezia", "proton", "windscribe", "outline", "npv", "github", "vpngate", "openvpn", "nodes" -> Category.CONNECT
+        "amnezia", "proton", "windscribe", "outline", "npv", "github", "vpngate", "openvpn", "nodes", "zapret", "injector" -> Category.CONNECT
         "freeconfig", "iran", "fronting", "sublink", "configstudio", "cloud" -> Category.CONFIGS
         "fixed_ip", "lan", "usage", "tutorial", "store", "scanner", "settings", "scout", "tgproxy", "widgetstudio", "mlmchat" -> Category.TOOLS
         "game" -> Category.GAMES
