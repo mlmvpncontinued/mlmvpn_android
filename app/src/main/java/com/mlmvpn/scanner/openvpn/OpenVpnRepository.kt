@@ -199,7 +199,8 @@ class OpenVpnRepository private constructor(private val context: Context) {
             profile
         }
         val profileCreds = decodeProfileCreds(j)
-        return OpenVpnData(accounts, profiles, j.stringOrNull("active"), j.stringOrNull("selected"), j.optBoolean("auto"), profileCreds)
+        return OpenVpnData(accounts, profiles, j.stringOrNull("active"), j.stringOrNull("selected"), j.optBoolean("auto"),
+            storageError = false, profileCreds = profileCreds)
     }
 
     /** profileId -> {u, ref}, as saved by encode(); an absent or empty object is an empty map. */
