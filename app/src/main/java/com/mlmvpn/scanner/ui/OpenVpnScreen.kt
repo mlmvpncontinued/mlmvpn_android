@@ -206,7 +206,7 @@ fun OpenVpnScreen(onBack: () -> Unit, onStore: () -> Unit, onIran: () -> Unit, v
         )
         Page.PROFILE_CREDENTIALS -> ProfileCredentialsPage(
             profile = data.profiles.firstOrNull { it.id == credProfileId },
-            savedUsername = data.profileCreds[credProfileId]?.username,
+            savedUsername = credProfileId?.let { data.profileCreds[it] }?.username,
             onBack = { page = Page.MAIN },
             onSave = { user, pass ->
                 val id = credProfileId
