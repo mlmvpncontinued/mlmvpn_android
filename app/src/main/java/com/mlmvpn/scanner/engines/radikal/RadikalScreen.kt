@@ -80,7 +80,7 @@ fun RadikalScreen(onBack: () -> Unit) {
     var busy by remember { mutableStateOf(false) }
 
     suspend fun fetchText(url: String, mirror: String): String = withContext(Dispatchers.IO) {
-        for (target in listOf(url, mirror)) {
+        for (target in listOf(url, mirror) + com.mlmvpn.scanner.utils.IranMirrors.of(url)) {
             try {
                 val conn = java.net.URL(target).openConnection() as java.net.HttpURLConnection
                 conn.connectTimeout = 15000; conn.readTimeout = 20000

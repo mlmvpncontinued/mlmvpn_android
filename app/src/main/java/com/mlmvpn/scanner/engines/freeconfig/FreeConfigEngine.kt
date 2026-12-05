@@ -107,10 +107,11 @@ object FreeConfigEngine {
     private var catalogAt = 0L
     private const val CATALOG_TTL_MS = 5 * 60 * 1000L
 
-    /** Fetch text, primary first then the jsDelivr mirror -- raw.githubusercontent is filtered. */
+    /** Fetch text: the raw URL, then the jsDelivr mirror, then the two Iran raw mirrors
+     *  (scorpian.ir, iran-git.ir) -- raw.githubusercontent and jsDelivr are both filtered in Iran. */
     private suspend fun fetchText(url: String, mirror: String?): String = withContext(Dispatchers.IO) {
         var lastErr: String? = null
-        for (target in listOfNotNull(url, mirror)) {
+        for (target in listOfNotNull(url, mirror) + com.mlmvpn.scanner.utils.IranMirrors.of(url)) {
             try {
                 client.newCall(Request.Builder().url(target).get().build()).execute().use { res ->
                     if (!res.isSuccessful) {
