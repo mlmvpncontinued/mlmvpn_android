@@ -80,6 +80,8 @@ fun OpenVpnScreen(onBack: () -> Unit, onStore: () -> Unit, onIran: () -> Unit, v
     val message by vm.message.collectAsState()
     var page by rememberSaveable { mutableStateOf(Page.MAIN) }
     var editing by rememberSaveable { mutableStateOf<String?>(null) }
+    // The profile whose login the credentials page is editing (generic auth-user-pass .ovpn).
+    var credProfileId by rememberSaveable { mutableStateOf<String?>(null) }
     var pending by remember { mutableStateOf<Pair<String, String>?>(null) }
     val fa = remember { tr("fa", "en") == "fa" }
 
@@ -122,12 +124,20 @@ fun OpenVpnScreen(onBack: () -> Unit, onStore: () -> Unit, onIran: () -> Unit, v
             onDial = {
                 when {
                     connection.active -> OpenVpnRuntime.disconnect(context)
-                    // A profile that brings its own credentials (or needs none) connects as it is.
-                    profile != null && profile.selfContained && (account == null || !com.mlmvpn.scanner.openvpn.ProfileRuntime.isTunnelBear(profile)) ->
-                        connect(profile.id, com.mlmvpn.scanner.openvpn.OpenVpnRuntime.SELF)
-                    account == null -> { editing = null; page = Page.ACCOUNT_EDIT }
                     profile == null -> page = Page.SERVERS
-                    else -> connect(profile.id, account.id)
+                    // TunnelBear keeps its account flow: the login there IS the TunnelBear account.
+                    com.mlmvpn.scanner.openvpn.ProfileRuntime.isTunnelBear(profile) -> {
+                        if (account == null) { editing = null; page = Page.ACCOUNT_EDIT }
+                        else connect(profile.id, account.id)
+                    }
+                    // Brings its own credentials (an inline block, or a login saved for this
+                    // profile), or needs none at all.
+                    profile.selfContained || data.profileCreds.containsKey(profile.id) ->
+                        connect(profile.id, com.mlmvpn.scanner.openvpn.OpenVpnRuntime.SELF)
+                    // A generic .ovpn whose auth-user-pass carries no credentials: ask for the
+                    // file's own username and password, not a TunnelBear account — the report
+                    // was ".ovpn with auth does not work" and this was why.
+                    else -> { credProfileId = profile.id; page = Page.PROFILE_CREDENTIALS }
                 }
             },
             onServers = { page = Page.SERVERS },
@@ -151,6 +161,8 @@ fun OpenVpnScreen(onBack: () -> Unit, onStore: () -> Unit, onIran: () -> Unit, v
                 val already = connection.active && connection.profileId == p.id
                 if (!already && p.selfContained && !com.mlmvpn.scanner.openvpn.ProfileRuntime.isTunnelBear(p)) {
                     connect(p.id, com.mlmvpn.scanner.openvpn.OpenVpnRuntime.SELF)
+                } else if (!already && data.profileCreds.containsKey(p.id)) {
+                    connect(p.id, com.mlmvpn.scanner.openvpn.OpenVpnRuntime.SELF)
                 } else if (a != null && a.usable(System.currentTimeMillis()) && !already) {
                     connect(p.id, a.id)
                 }
@@ -162,8 +174,13 @@ fun OpenVpnScreen(onBack: () -> Unit, onStore: () -> Unit, onIran: () -> Unit, v
                 if (fastest == null) vm.message.value = "TEST_FIRST"
                 else {
                     vm.change { it.selectProfile(fastest.id) }
-                    if (fastest.selfContained && !com.mlmvpn.scanner.openvpn.ProfileRuntime.isTunnelBear(fastest)) connect(fastest.id, com.mlmvpn.scanner.openvpn.OpenVpnRuntime.SELF)
-                    else account?.takeIf { it.usable(System.currentTimeMillis()) }?.let { connect(fastest.id, it.id) }
+                    when {
+                        fastest.selfContained && !com.mlmvpn.scanner.openvpn.ProfileRuntime.isTunnelBear(fastest) ->
+                            connect(fastest.id, com.mlmvpn.scanner.openvpn.OpenVpnRuntime.SELF)
+                        data.profileCreds.containsKey(fastest.id) ->
+                            connect(fastest.id, com.mlmvpn.scanner.openvpn.OpenVpnRuntime.SELF)
+                        else -> account?.takeIf { it.usable(System.currentTimeMillis()) }?.let { connect(fastest.id, it.id) }
+                    }
                 }
                 page = Page.MAIN
             },
@@ -187,6 +204,19 @@ fun OpenVpnScreen(onBack: () -> Unit, onStore: () -> Unit, onIran: () -> Unit, v
             onSave = { user, pass -> val id = editing; vm.change { it.saveAccount(id, user, pass) }; page = Page.ACCOUNTS },
             onDelete = { id -> vm.change { it.removeAccount(id) }; page = Page.ACCOUNTS },
         )
+        Page.PROFILE_CREDENTIALS -> ProfileCredentialsPage(
+            profile = data.profiles.firstOrNull { it.id == credProfileId },
+            savedUsername = data.profileCreds[credProfileId]?.username,
+            onBack = { page = Page.MAIN },
+            onSave = { user, pass ->
+                val id = credProfileId
+                if (id != null) {
+                    vm.change { it.saveProfileCredential(id, user, pass) }
+                    connect(id, com.mlmvpn.scanner.openvpn.OpenVpnRuntime.SELF)
+                }
+                page = Page.MAIN
+            },
+        )
         Page.GUIDE -> GuidePage(
             onBack = { page = Page.MAIN },
             onIran = onIran,
@@ -196,7 +226,7 @@ fun OpenVpnScreen(onBack: () -> Unit, onStore: () -> Unit, onIran: () -> Unit, v
     }
 }
 
-private enum class Page { MAIN, SERVERS, ACCOUNTS, ACCOUNT_EDIT, GUIDE }
+private enum class Page { MAIN, SERVERS, ACCOUNTS, ACCOUNT_EDIT, GUIDE, PROFILE_CREDENTIALS }
 
 private val OpenVpnOrange = Color(0xFFEA7E20)
 
@@ -659,6 +689,46 @@ private fun AccountEditPage(
             }
         }
         if (locked) SettingsFooter(tr("این حساب الان وصل است؛ برای تغییرش اول قطع کنید.", "This account is connected now; disconnect first to change it."))
+        Spacer(Modifier.height(32.dp))
+    }
+}
+
+@Composable
+private fun ProfileCredentialsPage(
+    profile: Profile?,
+    savedUsername: String?,
+    onBack: () -> Unit,
+    onSave: (String, String) -> Unit,
+) {
+    val context = LocalContext.current
+    // No screenshots or recents thumbnail while a password is on screen.
+    DisposableEffect(Unit) {
+        val window = generateSequence(context) { (it as? android.content.ContextWrapper)?.baseContext }
+            .filterIsInstance<Activity>().firstOrNull()?.window
+        window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        onDispose { window?.clearFlags(WindowManager.LayoutParams.FLAG_SECURE) }
+    }
+    var username by remember(profile?.id) { mutableStateOf(savedUsername.orEmpty()) }
+    // Never rememberSaveable: a password must not enter saved state or backups.
+    var password by remember { mutableStateOf("") }
+    IosScreen(title = tr("ورود به این کانفیگ", "This config's login"),
+        onBack = onBack, backLabel = tr("بازگشت", "Back")) {
+        Spacer(Modifier.height(10.dp))
+        SettingsFooter(
+            tr("این فایل .ovpn گزینهٔ auth-user-pass دارد ولی نام کاربری و رمز ندارد. همین نام کاربری و رمزِ خودِ سرور را وارد کنید — نه حساب TunnelBear. رمز فقط رمزگذاری‌شده روی همین گوشی می‌ماند.",
+                "This .ovpn asks for auth-user-pass but carries no credentials. Enter the username and password of its own server — not a TunnelBear account. The password stays encrypted on this phone only.")
+        )
+        SettingsGroup {
+            Field(tr("نام کاربری", "Username"), username, { username = it }, KeyboardType.Text, secret = false)
+            Separator()
+            Field(tr("رمز", "Password"), password, { password = it }, KeyboardType.Password, secret = true)
+        }
+        SettingsGroup {
+            SettingsActionRow(tr("ذخیره و اتصال", "Save and connect"), Icons.Default.CheckCircle, Ios.Blue,
+                enabled = profile != null && username.isNotBlank() && password.isNotEmpty(),
+                onClick = { onSave(username.trim(), password); password = "" })
+        }
+        if (profile == null) SettingsFooter(tr("کانفیگ پیدا نشد؛ دوباره باز کنید.", "The profile is gone; reopen the page."))
         Spacer(Modifier.height(32.dp))
     }
 }

@@ -5623,4 +5623,6 @@
     <string name="gereh_restore">恢复 Gereh</string>
     <string name="gereh_restore_info">已通过图块菜单移除；将像首次安装一样恢复</string>
     <string name="gereh_restored">Gereh 已回到主屏幕。</string>
+    <string name="home_mami">Mami</string>
+    <string name="home_radikal">Radikal</string>
 </resources>

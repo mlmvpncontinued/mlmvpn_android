@@ -11,7 +11,12 @@ data class OpenVpnData(
     val accounts: List<Account> = emptyList(), val profiles: List<Profile> = emptyList(),
     val activeAccount: String? = null, val selectedProfile: String? = null,
     val autoSwitch: Boolean = false, val storageError: Boolean = false,
+    /** profileId -> its saved login, for .ovpn files whose `auth-user-pass` has no inline block. */
+    val profileCreds: Map<String, ProfileCred> = emptyMap(),
 )
+
+/** The username a profile's saved login shows, and the vault reference its password hides behind. */
+data class ProfileCred(val username: String, val ref: String)
 
 class OpenVpnRepository private constructor(private val context: Context) {
     private val vault = OpenVpnVault(context)
@@ -66,6 +71,43 @@ class OpenVpnRepository private constructor(private val context: Context) {
     @Synchronized fun password(id: String): String {
         val account = mutable.value.accounts.firstOrNull { it.id == id } ?: error("Account unavailable")
         return vault.read("credential_${account.credentialRef}") ?: error("Credential unavailable")
+    }
+
+    // ── per-profile logins ─────────────────────────────────────────────────────────
+    // A generic .ovpn from any provider that carries `auth-user-pass` with no inline block
+    // is NOT a TunnelBear account: it is the file's own login. It is stored against the
+    // profile and used exactly where an inline <auth-user-pass> block would be.
+    @Synchronized fun saveProfileCredential(profileId: String, username: String, password: String) {
+        check(!mutable.value.storageError)
+        check(OpenVpnRuntime.connection.value.profileId != profileId || !OpenVpnRuntime.connection.value.active)
+        require(username.isNotBlank() && username.length <= 320 && password.isNotEmpty() && password.length <= 4096)
+        require(!username.contains('\n') && !username.contains('\r') && !username.contains('\u0000'))
+        val old = mutable.value.profileCreds[profileId]
+        val reference = UUID.randomUUID().toString()
+        vault.write("profcred_$reference", org.json.JSONObject().put("u", username.trim()).put("p", password).toString())
+        val next = mutable.value.profileCreds - profileId + (profileId to ProfileCred(username.trim(), reference))
+        try {
+            save(mutable.value.copy(profileCreds = next))
+        } catch (e: Exception) {
+            runCatching { vault.remove("profcred_$reference") }
+            throw e
+        }
+        old?.let { runCatching { vault.remove("profcred_${it.ref}") } }
+    }
+
+    @Synchronized fun removeProfileCredential(profileId: String) {
+        val cred = mutable.value.profileCreds[profileId] ?: return
+        save(mutable.value.copy(profileCreds = mutable.value.profileCreds - profileId))
+        vault.remove("profcred_${cred.ref}")
+    }
+
+    /** (username, password) saved for this profile, or null when it has none. */
+    fun profileCredential(profileId: String): Pair<String, String>? {
+        val cred = mutable.value.profileCreds[profileId] ?: return null
+        return runCatching {
+            val j = org.json.JSONObject(vault.read("profcred_${cred.ref}") ?: return null)
+            j.getString("u") to j.getString("p")
+        }.getOrNull()
     }
     @Synchronized fun selectAccount(id: String) {
         require(mutable.value.accounts.any { it.id == id && it.usable(System.currentTimeMillis()) })
@@ -125,6 +167,9 @@ class OpenVpnRepository private constructor(private val context: Context) {
             put("checked", a.lastChecked); put("connected", a.lastConnected); put("unavailable", a.unavailableUntil); put("error", a.lastError)
             a.usage?.let { put("usage", JSONObject().put("total", it.total).put("used", it.used).put("checked", it.checkedAt).put("reset", it.resetAt)) }
         } }))
+        put("profileCreds", JSONObject().apply {
+            d.profileCreds.forEach { (id, c) -> put(id, JSONObject().put("u", c.username).put("ref", c.ref)) }
+        })
         put("profiles", JSONArray(d.profiles.map { p -> JSONObject().apply {
             put("name", p.name); put("config", p.config); put("favorite", p.favorite)
             if (p.id.startsWith("windscribe_")) { put("providerId", p.id); put("splitTcp", p.splitTcp) }
@@ -153,7 +198,12 @@ class OpenVpnRepository private constructor(private val context: Context) {
             }
             profile
         }
-        return OpenVpnData(accounts, profiles, j.stringOrNull("active"), j.stringOrNull("selected"), j.optBoolean("auto"))
+        return OpenVpnData(accounts, profiles, j.stringOrNull("active"), j.stringOrNull("selected"), j.optBoolean("auto"),
+            j.optJSONObject("profileCreds")?.let { o ->
+                o.keys().asSequence().associateWith { id ->
+                    val c = o.getJSONObject(id); ProfileCred(c.getString("u"), c.getString("ref"))
+                }
+            } ?: emptyMap())
     }
     private fun JSONArray.objects() = (0 until length()).map { getJSONObject(it) }
     private fun JSONObject.stringOrNull(key: String) = if (isNull(key)) null else getString(key)

@@ -233,7 +233,11 @@ class OpenVpnService : VpnService() {
                 val validation = OpenVpnNative.evaluate(ProfileRuntime.effective(profile, tcp = true))
                 if (validation.isNotEmpty()) { terminal = validation; return }
                 // Validate everything before releasing the user's working tunnel.
-                val own = profile.ownCredentials
+                // The file's inline <auth-user-pass> block, or -- for a generic .ovpn that
+                // only carried the bare directive -- the login the user saved for this
+                // profile (OpenVpnRepository.saveProfileCredential). Without this the
+                // connect failed with ACCOUNT_UNAVAILABLE on every auth-user-pass .ovpn.
+                val own = profile.ownCredentials ?: repo.profileCredential(profileId)
                 val username = if (self) own?.first.orEmpty() else account!!.username
                 val password = if (self) own?.second.orEmpty() else repo.password(accountId)
                 if (stopped.get()) return

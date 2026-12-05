@@ -58,7 +58,10 @@ private object L {
         pubkey = "DNSTT 密钥", socks = "SOCKS5 端口", version = "版本", back = "返回",
     )
     private val byLang = mapOf("fa" to FA, "ru" to RU, "zh" to ZH)
-    val loc: S get() = byLang[java.util.Locale.getDefault().language] ?: EN
+    // The app's own language setting, not the system locale: MLMVPN lets the user pick a
+    // language in Settings and every screen must follow it (AppLocaleManager resolves
+    // "auto" to the system locale, an explicit choice overrides it).
+    val loc: S get() = byLang[com.mlmvpn.scanner.utils.AppLocaleManager.getResolvedLocale().language] ?: EN
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -108,7 +111,12 @@ fun SlipNetScreen(onBack: () -> Unit) {
             Card(Modifier.fillMaxWidth()) {
                 Row(Modifier.padding(16.dp).fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text(statusText, style = MaterialTheme.typography.titleSmall)
-                    if (running) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                    // Spinner only while CONNECTING -- a CONNECTED state must not keep spinning
+                    // (the "connected but a circle is scrolling" report; ZapretScreen got the
+                    // same fix on feature/fix-vpn-interface-leak).
+                    if (isOurs && phase == MyVpnService.Phase.CONNECTING) {
+                        CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                    }
                 }
             }
 
