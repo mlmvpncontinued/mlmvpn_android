@@ -210,9 +210,9 @@ object HomeDestinations {
         // audience / trustedSigningKeys) whose Ed25519-verified, storage-key-decrypted catalog
         // yields VLESS links this app connects through its own Xray core. Purple, Mami's own.
         HomeApp("mami",              R.string.home_mami,          Icons.Default.Hub,           Purple),
-        // «رادیکال»: 0xRadikal's public pools -- verified V2Ray configs (Free-v2ray-Configs,
-        // the same source the free-config wizard already uses) plus the Free-Telegram-Proxy
-        // MTProto list, in a screen of their own.
+        // «پروکسی رایگان»: 0xRadikal's Free-Telegram-Proxy MTProto list -- a deep-link handoff
+        // to Telegram. The V2Ray-config half of the same author lives in the Free Config tab
+        // (FreeConfigEngine, same index.json source), so this tile is Telegram-only.
         HomeApp("radikal",           R.string.home_radikal,       Icons.Default.RocketLaunch,  Blue),
         // «پروکسی تلگرام»: Telegram's official WEB proxy on the user's own Cloudflare account
         // (Workers or Pages), built, tested and added to Telegram in a tap. A tool, not a way to

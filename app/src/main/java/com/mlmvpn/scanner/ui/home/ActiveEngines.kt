@@ -188,8 +188,9 @@ object ActiveEngines {
             // Zapret + HTTP Injector have their own tiles, not the V2Ray tile.
             id == "zapret" -> "zapret"
             id == "injector" -> "injector"
-            // Mami and Radikal connect through the Xray core with their own node ids, so
-            // they light their own tiles rather than the V2Ray one.
+            // Mami connects through the Xray core with its own node id. Radikal is now a
+            // Telegram-proxy-only tile (Free proxy) and no longer starts the VPN; the mapping
+            // is kept harmless in case a stale node id surfaces.
             id == "mami" -> "mami"
             id == "radikal" -> "radikal"
             id == com.mlmvpn.scanner.engines.amnezia.AmzEngine.NODE_ID ->
