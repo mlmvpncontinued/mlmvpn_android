@@ -134,7 +134,11 @@ fun ZapretScreen(onBack: () -> Unit) {
             Card(Modifier.fillMaxWidth()) {
                 Row(Modifier.padding(16.dp).fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text(statusText, style = MaterialTheme.typography.titleSmall)
-                    if (running) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                    // Spinner only while CONNECTING -- a CONNECTED state must not keep
+                    // spinning (the "connected but a circle is scrolling" report).
+                    if (isOurs && phase == MyVpnService.Phase.CONNECTING) {
+                        CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                    }
                 }
             }
 
