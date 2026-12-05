@@ -78,6 +78,19 @@ object MamiCatalog {
     /** Recognise the envelope and pull out (payload, signature, keyId). Signature may be null. */
     private fun openEnvelope(bytes: ByteArray, detachedSig: String?, detachedKid: String?): Envelope {
         val text = bytes.toString(Charsets.UTF_8)
+        // JWS compact FIRST: base64url(header).base64url(payload).base64url(signature) is not
+        // valid JSON, so the JSONObject attempt below would throw and skip this shape.
+        if (text.trim().count { it == '.' } == 2) {
+            val parts = text.trim().split('.')
+            val header = runCatching {
+                JSONObject(String(Ed25519.b64UrlDecode(parts[0]) ?: ByteArray(0), Charsets.UTF_8))
+            }.getOrNull()
+            val payload = Ed25519.b64UrlDecode(parts[1])
+            val sig = Ed25519.b64UrlDecode(parts[2])
+            if (payload != null && sig != null) {
+                return Envelope(payload, sig, header?.optString("kid"), "jws-compact")
+            }
+        }
         val asJson = runCatching { JSONObject(text) }.getOrNull()
         if (asJson != null) {
             // {payload|data: b64, sig|signature: b64, kid|keyId: id}
@@ -88,18 +101,6 @@ object MamiCatalog {
                     ?: runCatching { java.util.Base64.getDecoder().decode(payloadField) }.getOrNull()
                 val sig = sigField?.let { b64Flexible(it) }
                 if (payload != null) return Envelope(payload, sig, asJson.optStringOrNull("kid") ?: asJson.optStringOrNull("keyId"), "json-payload")
-            }
-            // JWS compact: base64url(header).base64url(payload).base64url(signature)
-            if (text.trim().count { it == '.' } == 2) {
-                val parts = text.trim().split('.')
-                val header = runCatching {
-                    JSONObject(String(Ed25519.b64UrlDecode(parts[0]) ?: ByteArray(0), Charsets.UTF_8))
-                }.getOrNull()
-                val payload = Ed25519.b64UrlDecode(parts[1])
-                val sig = Ed25519.b64UrlDecode(parts[2])
-                if (payload != null && sig != null) {
-                    return Envelope(payload, sig, header?.optString("kid"), "jws-compact")
-                }
             }
             // JWS general: {payload: b64url, signatures: [{protected|header, signature}]}
             val sigs = asJson.optJSONArray("signatures")
