@@ -198,12 +198,21 @@ class OpenVpnRepository private constructor(private val context: Context) {
             }
             profile
         }
-        return OpenVpnData(accounts, profiles, j.stringOrNull("active"), j.stringOrNull("selected"), j.optBoolean("auto"),
-            j.optJSONObject("profileCreds")?.let { o ->
-                o.keys().asSequence().associateWith { id ->
-                    val c = o.getJSONObject(id); ProfileCred(c.getString("u"), c.getString("ref"))
-                }
-            } ?: emptyMap())
+        val profileCreds = decodeProfileCreds(j)
+        return OpenVpnData(accounts, profiles, j.stringOrNull("active"), j.stringOrNull("selected"), j.optBoolean("auto"), profileCreds)
+    }
+
+    /** profileId -> {u, ref}, as saved by encode(); an absent or empty object is an empty map. */
+    private fun decodeProfileCreds(j: JSONObject): Map<String, ProfileCred> {
+        val out = mutableMapOf<String, ProfileCred>()
+        val o = j.optJSONObject("profileCreds") ?: return out
+        val keys = o.keys()
+        while (keys.hasNext()) {
+            val id = keys.next()
+            val c = o.optJSONObject(id) ?: continue
+            out[id] = ProfileCred(c.optString("u"), c.optString("ref"))
+        }
+        return out
     }
     private fun JSONArray.objects() = (0 until length()).map { getJSONObject(it) }
     private fun JSONObject.stringOrNull(key: String) = if (isNull(key)) null else getString(key)
