@@ -20,4 +20,10 @@ jobs:
     - name: Grant execute permission for gradlew
       run: chmod +x gradlew
     - name: Build with Gradle
-      run: ./gradlew assembleDebug --stacktrace --debug --scan
+      run: ./gradlew assembleDebug --stacktrace
+      env:
+        # The APK now carries ~30 restored native libraries across ABIs; the packaging
+        # worker (zipflinger) ran out of its default heap and packageDebug died with
+        # OutOfMemoryError even though the same tree had passed before. 4g for the
+        # build JVM and an explicit worker allowance.
+        GRADLE_OPTS: "-Dorg.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1g -Dorg.gradle.workers.max=2"
