@@ -415,7 +415,7 @@ class MyVpnService : VpnService() {
                         // failed to start, close it here or Android keeps drawing the VPN
                         // key icon while the app says it is disconnected (issue: "says
                         // disconnected but the phone says a VPN is connected").
-                        try { SlipNetEngine.stop() } catch (_: Exception) {}
+                        try { com.mlmvpn.scanner.engines.slipnet.SlipNetEngine.stop() } catch (_: Exception) {}
                         try { vpnInterface?.close() } catch (_: Exception) {}
                         vpnInterface = null
                         connectionPhaseFlow.value = Phase.IDLE
@@ -446,7 +446,7 @@ class MyVpnService : VpnService() {
                         Log.e("MyVpnService", "CottenDns connect failed", e)
                         // Same as SlipNet: close the interface on failure so the VPN
                         // icon does not linger while the app reports disconnected.
-                        try { CottenDnsEngine.stop() } catch (_: Exception) {}
+                        try { com.mlmvpn.scanner.engines.cottendns.CottenDnsEngine.stop() } catch (_: Exception) {}
                         try { vpnInterface?.close() } catch (_: Exception) {}
                         vpnInterface = null
                         connectionPhaseFlow.value = Phase.IDLE
