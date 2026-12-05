@@ -75,7 +75,8 @@ private object L {
         warnings = "警告",
     )
     private val byLang = mapOf("fa" to FA, "ru" to RU, "zh" to ZH)
-    val loc: S get() = byLang[java.util.Locale.getDefault().language] ?: EN
+    // The app's language setting, not the system locale (see SlipNetScreen).
+    val loc: S get() = byLang[com.mlmvpn.scanner.utils.AppLocaleManager.getResolvedLocale().language] ?: EN
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

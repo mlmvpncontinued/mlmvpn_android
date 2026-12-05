@@ -206,6 +206,14 @@ object HomeDestinations {
         // HTTP Injector: local HTTP CONNECT proxy that rewrites request headers and chains
         // into Xray's HTTP inbound. A switch, not a connect -- runs alongside the current engine.
         HomeApp("injector",          R.string.home_injector,      Icons.Default.SwapHoriz,     Purple),
+        // «مامی»: the Mami (YamYam) signed catalog -- a source descriptor (endpoint / storage /
+        // audience / trustedSigningKeys) whose Ed25519-verified, storage-key-decrypted catalog
+        // yields VLESS links this app connects through its own Xray core. Purple, Mami's own.
+        HomeApp("mami",              R.string.home_mami,          Icons.Default.Hub,           Purple),
+        // «رادیکال»: 0xRadikal's public pools -- verified V2Ray configs (Free-v2ray-Configs,
+        // the same source the free-config wizard already uses) plus the Free-Telegram-Proxy
+        // MTProto list, in a screen of their own.
+        HomeApp("radikal",           R.string.home_radikal,       Icons.Default.RocketLaunch,  Blue),
         // «پروکسی تلگرام»: Telegram's official WEB proxy on the user's own Cloudflare account
         // (Workers or Pages), built, tested and added to Telegram in a tap. A tool, not a way to
         // connect the phone, so Scout leaves it out (see ScoutRegistry.EXCLUDED).
@@ -310,7 +318,7 @@ object HomeDestinations {
         "psiphon", "tor", "geph", "lantern", "urnetwork", "quick", "mae", "flux", "fenix",
         "amnezia", "proton", "windscribe", "outline", "npv", "github", "freeconfig", "tgproxy",
         "game", "vpngate", "openvpn", "configstudio", "widgetstudio",
-        "zapret", "injector",
+        "zapret", "injector", "mami", "radikal",
         "store", "antisanction", "iran", "fronting",
         "@tools", "emergency_2", "emergency_3",
     )
@@ -331,7 +339,7 @@ object HomeDestinations {
 
     fun categoryOf(id: String): Category? = when (id) {
         "masque", "wireguard", "warp_on_warp", "warp", "psiphon", "tor", "geph", "lantern", "urnetwork", "quick", "mae", "flux", "fenix",
-        "amnezia", "proton", "windscribe", "outline", "npv", "github", "vpngate", "openvpn", "nodes", "zapret", "injector" -> Category.CONNECT
+        "amnezia", "proton", "windscribe", "outline", "npv", "github", "vpngate", "openvpn", "nodes", "zapret", "injector", "mami", "radikal" -> Category.CONNECT
         "freeconfig", "iran", "fronting", "sublink", "configstudio", "cloud" -> Category.CONFIGS
         "fixed_ip", "lan", "usage", "tutorial", "store", "scanner", "settings", "scout", "tgproxy", "widgetstudio", "mlmchat" -> Category.TOOLS
         "game" -> Category.GAMES

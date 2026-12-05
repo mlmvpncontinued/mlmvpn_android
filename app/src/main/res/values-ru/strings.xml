@@ -5623,4 +5623,6 @@
     <string name="gereh_restore">Вернуть Gereh</string>
     <string name="gereh_restore_info">Удалён через меню плитки; вернётся как при первой установке</string>
     <string name="gereh_restored">Gereh снова на главном экране.</string>
+    <string name="home_mami">Mami</string>
+    <string name="home_radikal">Radikal</string>
 </resources>

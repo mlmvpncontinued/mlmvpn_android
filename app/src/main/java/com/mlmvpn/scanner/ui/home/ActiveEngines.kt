@@ -188,6 +188,10 @@ object ActiveEngines {
             // Zapret + HTTP Injector have their own tiles, not the V2Ray tile.
             id == "zapret" -> "zapret"
             id == "injector" -> "injector"
+            // Mami and Radikal connect through the Xray core with their own node ids, so
+            // they light their own tiles rather than the V2Ray one.
+            id == "mami" -> "mami"
+            id == "radikal" -> "radikal"
             id == com.mlmvpn.scanner.engines.amnezia.AmzEngine.NODE_ID ->
                 if (amzServer == PROTON_PENDING || (amzServer != null && amzServer in com.mlmvpn.scanner.engines.proton.ProtonEngine.storedIds(context))) "proton"
                 // Windscribe's WireGuard is the Amnezia engine's tunnel on a node imported for it.
