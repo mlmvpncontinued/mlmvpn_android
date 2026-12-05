@@ -454,6 +454,8 @@
     <string name="GerehTgReadOnly">这是 Telegram 频道的副本，不能在这里发送内容。</string>
     <string name="GerehTgSetupTitle">Telegram 频道脚本</string>
     <string name="GerehTgSetupIntro">为了读取 Telegram 频道，Gereh 需要在你自己的 Google 账户中放一个小脚本，与 Gereh 中继分开。你的手机从不连接 Telegram：脚本读取频道的公开网页并交给手机。密钥只在这部手机上。Google 和你的脚本能看到你读哪些频道。</string>
+    <string name="GerehTgSetupDirectIntro">没有 Google 账号？Gereh 可通过免费网页代理读取 Telegram 公开频道——无需设置，但较慢且有频率限制。Telegram 只看到代理，看不到你的手机。</string>
+    <string name="GerehTgSetupDirectButton">使用免费代理（无需设置）</string>
     <string name="GerehTgSetupStep1Text">用只为你生成的密钥做好的脚本已就绪。请点按「复制脚本」。</string>
     <string name="GerehTgSetupStep2Text">1. 打开 script.google.com 并登录你的 Google 账户。\n2. 点击 New project（新的项目，不是 Gereh 中继的项目）。删除编辑器中的所有代码，粘贴脚本并点击 Save。\n3. 点击 Deploy，然后 New deployment，在 Select type 旁选择 Web app。\n4. 设置 Execute as: Me 和 Who has access: Anyone，点击 Deploy。\n5. Google 会请求权限：Authorize access、你的账户、Advanced、Go to …（unsafe）、Allow。Google 对任何你自己创建的脚本都会这样提示。该权限用于读取频道的公开网页。\n6. 复制 Deployment ID（或 Web app URL）。</string>
     <string name="GerehTgSetupStep3Text">回到这里，粘贴 Deployment ID 或完整的 Web app URL。手机会自行测试脚本。</string>

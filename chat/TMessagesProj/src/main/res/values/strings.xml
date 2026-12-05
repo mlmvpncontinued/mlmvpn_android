@@ -12030,6 +12030,8 @@
     <string name="GerehTgReadOnly">This is a copy of a Telegram channel: nothing can be sent here.</string>
     <string name="GerehTgSetupTitle">Telegram channel script</string>
     <string name="GerehTgSetupIntro">To read Telegram channels, Gereh needs a small script in your own Google account, apart from your Gereh relay. Your phone never connects to Telegram: the script reads the channel\'s public page and gives it to your phone. Only this phone has its key. Google and your script see which channels you read.</string>
+    <string name="GerehTgSetupDirectIntro">No Google account? Gereh can read public Telegram channels through free web proxies instead — no setup, but slower and rate-limited. Telegram sees the proxies, not your phone.</string>
+    <string name="GerehTgSetupDirectButton">Use free proxies (no setup)</string>
     <string name="GerehTgSetupStep1Text">The script, with a key made only for you, is ready. Press Copy script.</string>
     <string name="GerehTgSetupStep2Text">1. Open script.google.com and sign in with your Google account.\n2. Press New project (a new one, not your Gereh relay\'s). Delete all the code in the editor, paste the script and press Save.\n3. Press Deploy, then New deployment, and next to Select type pick Web app.\n4. Set Execute as: Me and Who has access: Anyone, and press Deploy.\n5. Google asks for permission: Authorize access, your account, Advanced, Go to … (unsafe), Allow. Google warns like this for any script you made yourself. The permission is for reading channels\' public pages.\n6. Copy the Deployment ID (or the Web app URL).</string>
     <string name="GerehTgSetupStep3Text">Come back here and paste the Deployment ID or the whole Web app URL. The phone tests the script by itself.</string>

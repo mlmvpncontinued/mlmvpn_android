@@ -11205,6 +11205,8 @@
     <string name="GerehTgReadOnly">این رونوشت یک کانال تلگرام است و در آن نمی‌شود چیزی فرستاد.</string>
     <string name="GerehTgSetupTitle">اسکریپت کانال تلگرام</string>
     <string name="GerehTgSetupIntro">برای خواندن کانال‌های تلگرام، گره یک اسکریپت کوچک در حساب گوگل خودتان لازم دارد، جدا از رلهٔ گره. گوشی شما هرگز به تلگرام وصل نمی‌شود: اسکریپت صفحهٔ عمومی کانال را می‌خواند و به گوشی می‌دهد. کلیدش فقط روی همین گوشی است. گوگل و اسکریپت شما می‌بینند کدام کانال را می‌خوانید.</string>
+    <string name="GerehTgSetupDirectIntro">بدون حساب گوگل؟ گره می‌تواند کانال‌های عمومی تلگرام را از راه پروکسی‌های رایگان وب بخواند — بدون تنظیم، اما کندتر و با محدودیت. تلگرام فقط پروکسی‌ها را می‌بیند، نه گوشی شما را.</string>
+    <string name="GerehTgSetupDirectButton">پروکسی‌های رایگان (بدون تنظیم)</string>
     <string name="GerehTgSetupStep1Text">اسکریپت با کلیدی که فقط برای شما ساخته شده آماده است. «کپی اسکریپت» را بزنید.</string>
     <string name="GerehTgSetupStep2Text">۱. script.google.com را باز کنید و با حساب گوگل خودتان وارد شوید.\n۲. «New project» را بزنید (پروژهٔ تازه، نه پروژهٔ رلهٔ گره). همهٔ کد ویرایشگر را پاک کنید، اسکریپت را بچسبانید و «Save» را بزنید.\n۳. «Deploy» و بعد «New deployment» را بزنید و کنار «Select type» گزینهٔ «Web app» را انتخاب کنید.\n۴. «Execute as» را «Me» و «Who has access» را «Anyone» بگذارید و «Deploy» را بزنید.\n۵. گوگل اجازه می‌خواهد: «Authorize access»، حسابتان، «Advanced»، «Go to … (unsafe)» و «Allow». این هشدار گوگل برای هر اسکریپتی است که خودتان ساخته‌اید. اجازه برای خواندن صفحهٔ عمومی کانال‌هاست.\n۶. «Deployment ID» (یا «Web app URL») را کپی کنید.</string>
     <string name="GerehTgSetupStep3Text">به اینجا برگردید و «Deployment ID» یا کل «Web app URL» را بچسبانید. گوشی خودش اسکریپت را آزمایش می‌کند.</string>

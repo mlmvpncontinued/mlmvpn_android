@@ -514,6 +514,41 @@ public final class GerehTg {
         });
     }
 
+    /**
+     * The no-setup reader: instead of a Google Apps Script deployment, the phone reads public
+     * Telegram channels itself through free web/CORS proxies (GerehTgDirect). Verified by
+     * fetching a known public channel's first page; on success the reader object is kept as
+     * {direct:true}, and every later call() is answered on-device by GerehTgDirect. Free proxies
+     * rate-limit and go down, so the GAS reader (testReader) remains the reliable path.
+     */
+    public static void useDirect(Done done) {
+        work.execute(() -> {
+            Result r = new Result();
+            Counter c = new Counter();
+            try {
+                ChatNode node = GerehIdentity.node();
+                if (node == null) {
+                    throw new Fail("not_started");
+                }
+                JSONObject body = new JSONObject().put("op", "tg").put("n", "telegram").put("p", 1);
+                JSONObject env = GerehTgDirect.call(body, CALL_S);
+                JSONObject a = env.optJSONObject("r");
+                if (a == null || a.optInt("s", 0) != 200 || a.optJSONArray("z") == null) {
+                    throw new Fail("direct_failed");
+                }
+                JSONObject rd = new JSONObject().put("direct", true).put("at", System.currentTimeMillis());
+                node.appPut(READER_KEY, rd.toString());
+                reader = rd;
+                r.ok = true;
+            } catch (Fail f) {
+                r.error = f.code;
+            } catch (Throwable t) {
+                r.error = "direct_failed";
+            }
+            finish(r, c, done);
+        });
+    }
+
     // ---- adding ---------------------------------------------------------------------------
 
     public static Job add(String name, Options o, Progress pr, Done done) {
@@ -799,10 +834,26 @@ public final class GerehTg {
 
     // ---- the script -----------------------------------------------------------------------
 
-    private static JSONObject call(Counter c, JSONObject body, int timeoutS) throws Fail {
+    private static JSONObject call(Counter c, JSONObject body, int timeoutS) throws Exception {
         JSONObject rd = reader;
         if (rd == null) {
             throw new Fail("no_reader");
+        }
+        // MLMCHAT: the no-setup reader. When the reader object is {direct:true}, the call is
+        // answered on this phone by GerehTgDirect -- which fetches the same t.me/s/NAME pages
+        // through a rotation of free web/CORS proxies and answers in the GAS's JSON shape --
+        // instead of going out to a Google Apps Script deployment. Same {up,down,r} envelope
+        // as ChatNode.gasScriptCall, so the accounting below is shared.
+        if (rd.optBoolean("direct", false)) {
+            JSONObject env = GerehTgDirect.call(body, timeoutS);
+            c.requests++;
+            c.up += env.optLong("up") + UP_EXTRA;
+            c.down += env.optLong("down") + DOWN_EXTRA;
+            JSONObject a = env.optJSONObject("r");
+            if (a == null) {
+                throw new Fail("bad_response");
+            }
+            return a;
         }
         return call(c, rd.optString("d"), rd.optString("k"), body, timeoutS);
     }

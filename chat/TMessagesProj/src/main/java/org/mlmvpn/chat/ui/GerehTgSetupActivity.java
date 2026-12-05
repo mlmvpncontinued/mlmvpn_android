@@ -37,7 +37,7 @@ import java.util.ArrayList;
  * not break the script already pasted at Google.
  */
 public final class GerehTgSetupActivity extends BaseFragment {
-    private static final int COPY = 1, OPEN = 2, PASTE = 3, TYPE = 4, RETRY = 5, NEXT = 6;
+    private static final int COPY = 1, OPEN = 2, PASTE = 3, TYPE = 4, RETRY = 5, NEXT = 6, FREE = 7;
     private static final String CREATE_URL = "https://script.google.com/home/projects/create";
 
     private final BaseFragment opener;
@@ -95,6 +95,10 @@ public final class GerehTgSetupActivity extends BaseFragment {
             items.add(UItem.asButton(NEXT, getString(R.string.GerehTgSetupNext)));
             return;
         }
+        // The no-setup path: free web/CORS proxies instead of a Google Apps Script. Offered first,
+        // because most users will take it and never need the steps below it.
+        items.add(UItem.asShadow(getString(R.string.GerehTgSetupDirectIntro)));
+        items.add(UItem.asButton(FREE, getString(R.string.GerehTgSetupDirectButton)));
         items.add(UItem.asShadow(getString(R.string.GerehTgSetupIntro)));
         items.add(UItem.asHeader(getString(R.string.GerehGasStep1Header)));
         items.add(UItem.asShadow(getString(R.string.GerehTgSetupStep1Text)));
@@ -145,6 +149,9 @@ public final class GerehTgSetupActivity extends BaseFragment {
             case NEXT:
                 goAdd();
                 break;
+            case FREE:
+                useDirect();
+                break;
             default:
                 break;
         }
@@ -193,6 +200,26 @@ public final class GerehTgSetupActivity extends BaseFragment {
             b.setNegativeButton(getString(R.string.Close), null);
         }
         showDialog(b.create());
+    }
+
+    /** The no-setup reader: verified against a known public channel, then this screen finishes like the script path. */
+    private void useDirect() {
+        if (busy) {
+            return;
+        }
+        busy = true;
+        state = 0;
+        update();
+        GerehTg.useDirect(r -> {
+            busy = false;
+            state = r.ok ? 1 : 2;
+            failure = r.error;
+            if (r.ok) {
+                ApplicationLoader.applicationContext.getSharedPreferences("gereh_tg", Context.MODE_PRIVATE).edit().remove("draft_key").apply();
+            }
+            update();
+            result(r.ok);
+        });
     }
 
     /** The script works: this screen goes and the add sheet opens where the user came from. */
