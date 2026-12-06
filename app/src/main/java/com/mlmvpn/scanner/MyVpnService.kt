@@ -322,6 +322,7 @@ class MyVpnService : VpnService() {
                     try { com.mlmvpn.scanner.engines.cottendns.CottenDnsEngine.stop() } catch (e: Exception) {}
                     try { com.mlmvpn.scanner.engines.zapret.ZapretInterceptor.stop() } catch (e: Exception) {}
                     try { com.mlmvpn.scanner.engines.injector.HttpInjectorServer.stop() } catch (e: Exception) {}
+                    try { com.mlmvpn.scanner.engines.veepn.VeePnEngine.stop() } catch (e: Exception) {}
                     try { com.mlmvpn.core.tunnel.Tun2SocksManager.stop() } catch (e: Exception) {}
                     try { vpnInterface?.close() } catch (e: Exception) {}
                     vpnInterface = null
@@ -419,6 +420,40 @@ class MyVpnService : VpnService() {
                         try { vpnInterface?.close() } catch (_: Exception) {}
                         vpnInterface = null
                         connectionPhaseFlow.value = Phase.IDLE
+                        isRunning = false
+                    }
+                }
+            }
+            return START_STICKY
+        }
+
+        // VeePN: the free guest VPN. VeePnScreen hands the chosen region here as VEEPN_REGION;
+        // we establish the VPN TUN (setupVpn), fetch the region's HTTPS-CONNECT proxy servers,
+        // start the local SOCKS5->CONNECT relay (VeePnTunnel, 10812), and bridge the TUN onto it
+        // via Tun2SocksManager. Same shape as SlipNet/Zapret.
+        val veepnRegion = intent?.getStringExtra("VEEPN_REGION")
+        if (veepnRegion != null) {
+            serviceScope.launch {
+                xrayMutex.withLock {
+                    try {
+                        setupVpn()
+                        val fd = vpnInterface
+                        if (fd == null) {
+                            connectionPhaseFlow.value = Phase.IDLE
+                            isRunning = false
+                            return@launch
+                        }
+                        if (!com.mlmvpn.scanner.engines.veepn.VeePnEngine.start(fd, veepnRegion)) {
+                            throw IllegalStateException("VeePnEngine.start returned false")
+                        }
+                        connectedNodeId = "veepn"
+                        connectionPhaseFlow.value = Phase.CONNECTED
+                    } catch (e: Exception) {
+                        Log.e("MyVpnService", "VeePN connect failed", e)
+                        try { com.mlmvpn.scanner.engines.veepn.VeePnEngine.stop() } catch (_: Exception) {}
+                        try { vpnInterface?.close() } catch (_: Exception) {}
+                        vpnInterface = null
+                        connectionPhaseFlow.value = Phase.FAILED
                         isRunning = false
                     }
                 }
@@ -1576,6 +1611,7 @@ class MyVpnService : VpnService() {
                 try { com.mlmvpn.scanner.engines.cottendns.CottenDnsEngine.stop() } catch (e: Exception) {}
                 try { com.mlmvpn.scanner.engines.zapret.ZapretInterceptor.stop() } catch (e: Exception) {}
                 try { com.mlmvpn.scanner.engines.injector.HttpInjectorServer.stop() } catch (e: Exception) {}
+                try { com.mlmvpn.scanner.engines.veepn.VeePnEngine.stop() } catch (e: Exception) {}
                 try { com.mlmvpn.core.tunnel.Tun2SocksManager.stop() } catch (e: Exception) {}
 
                 try {

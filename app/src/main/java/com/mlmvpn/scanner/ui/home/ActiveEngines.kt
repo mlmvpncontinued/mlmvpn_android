@@ -193,6 +193,7 @@ object ActiveEngines {
             // is kept harmless in case a stale node id surfaces.
             id == "mami" -> "mami"
             id == "radikal" -> "radikal"
+            id == "veepn" -> "veepn"
             id == com.mlmvpn.scanner.engines.amnezia.AmzEngine.NODE_ID ->
                 if (amzServer == PROTON_PENDING || (amzServer != null && amzServer in com.mlmvpn.scanner.engines.proton.ProtonEngine.storedIds(context))) "proton"
                 // Windscribe's WireGuard is the Amnezia engine's tunnel on a node imported for it.

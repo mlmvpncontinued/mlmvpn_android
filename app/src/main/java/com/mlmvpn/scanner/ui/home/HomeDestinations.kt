@@ -214,6 +214,10 @@ object HomeDestinations {
         // to Telegram. The V2Ray-config half of the same author lives in the Free Config tab
         // (FreeConfigEngine, same index.json source), so this tile is Telegram-only.
         HomeApp("radikal",           R.string.home_radikal,       Icons.Default.RocketLaunch,  Blue),
+        // «VeePN»: the free guest VPN (no account) -- HTTPS-CONNECT proxies fetched from VeePN's
+        // rotating front domains, relayed through a local SOCKS5 the TUN bridges onto. A tile of
+        // its own because it is a whole-device VPN, not a config import.
+        HomeApp("veepn",             R.string.home_veepn,         Icons.Default.VpnKey,        Green),
         // «پروکسی تلگرام»: Telegram's official WEB proxy on the user's own Cloudflare account
         // (Workers or Pages), built, tested and added to Telegram in a tap. A tool, not a way to
         // connect the phone, so Scout leaves it out (see ScoutRegistry.EXCLUDED).
@@ -318,7 +322,7 @@ object HomeDestinations {
         "psiphon", "tor", "geph", "lantern", "urnetwork", "quick", "mae", "flux", "fenix",
         "amnezia", "proton", "windscribe", "outline", "npv", "github", "freeconfig", "tgproxy",
         "game", "vpngate", "openvpn", "configstudio", "widgetstudio",
-        "zapret", "injector", "mami", "radikal",
+        "zapret", "injector", "mami", "radikal", "veepn",
         "store", "antisanction", "iran", "fronting",
         "@tools", "emergency_2", "emergency_3",
     )
@@ -339,7 +343,7 @@ object HomeDestinations {
 
     fun categoryOf(id: String): Category? = when (id) {
         "masque", "wireguard", "warp_on_warp", "warp", "psiphon", "tor", "geph", "lantern", "urnetwork", "quick", "mae", "flux", "fenix",
-        "amnezia", "proton", "windscribe", "outline", "npv", "github", "vpngate", "openvpn", "nodes", "zapret", "injector", "mami", "radikal" -> Category.CONNECT
+        "amnezia", "proton", "windscribe", "outline", "npv", "github", "vpngate", "openvpn", "nodes", "zapret", "injector", "mami", "radikal", "veepn" -> Category.CONNECT
         "freeconfig", "iran", "fronting", "sublink", "configstudio", "cloud" -> Category.CONFIGS
         "fixed_ip", "lan", "usage", "tutorial", "store", "scanner", "settings", "scout", "tgproxy", "widgetstudio", "mlmchat" -> Category.TOOLS
         "game" -> Category.GAMES

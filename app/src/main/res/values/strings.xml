@@ -4630,6 +4630,7 @@ After that it builds the combinations itself, measures every one with a real req
     <string name="home_injector">HTTP Injector</string>
     <string name="home_mami">Mami</string>
     <string name="home_radikal">Free proxy</string>
+    <string name="home_veepn">VeePN</string>
     <string name="home_geph">Geph</string>
     <string name="geph">Geph</string>
     <string name="geph_tagline">Geph\'s own network: servers in a dozen countries, reached through obfuscated bridges and a broker no single address can block.</string>

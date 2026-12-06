@@ -44,7 +44,7 @@ private val FEATURE_BAR_HEIGHT = 56.dp
 private val SELF_HEADED = setOf(
     "settings", "vpn_settings", "usage", "tutorial", "nodes", "cloud", "scanner", "quick", "game", "sublink", "fixed_ip", "vpngate", "freeconfig", "lan",
     "configstudio", "github", "store", "openvpn", "mae", "flux", "fenix", "cfdoctor", "amnezia", "proton", "windscribe", "outline", "scout", "tgproxy",
-    "npv", "widgetstudio", "slipnet", "cottendns", "zapret", "injector", "mami", "radikal",
+    "npv", "widgetstudio", "slipnet", "cottendns", "zapret", "injector", "mami", "radikal", "veepn",
     // The five transports. Each draws an iOS navigation bar of its own, and pushes pages under
     // it that carry their own back chevron -- the app chrome on top would be a second one.
 ) + com.mlmvpn.scanner.ui.tunnel.Transport.IDS
@@ -611,6 +611,13 @@ fun AppScreen() {
                         Box(modifier = Modifier.fillMaxSize().offset(x = if (activeTab == "radikal") 0.dp else 10000.dp)) {
                             CompositionLocalProvider(LocalTabVisible provides (activeTab == "radikal")) {
                                 com.mlmvpn.scanner.engines.radikal.RadikalScreen(onBack = { goBack() })
+                            }
+                        }
+                    }
+                    if (visitedTabs.contains("veepn")) {
+                        Box(modifier = Modifier.fillMaxSize().offset(x = if (activeTab == "veepn") 0.dp else 10000.dp)) {
+                            CompositionLocalProvider(LocalTabVisible provides (activeTab == "veepn")) {
+                                com.mlmvpn.scanner.engines.veepn.VeePnScreen(onBack = { goBack() })
                             }
                         }
                     }
