@@ -168,7 +168,7 @@ fun MamiScreen(onBack: () -> Unit) {
                 MamiConfig.cacheCatalog(context, result.links)
                 selected = 0
                 status = "${s.updateOk} (${result.envelope} / ${result.decryptMode}, ${result.links.size})"
-            } catch (e: Exception) {
+            } catch (e: Throwable) {
                 MamiConfig.setLastError(context, e.message)
                 status = "${s.fetchError}: ${e.message?.take(120)}"
             } finally { busy = false }
@@ -186,7 +186,7 @@ fun MamiScreen(onBack: () -> Unit) {
                 sourceJson = trimmed
                 status = s.saved
                 return
-            } catch (e: Exception) { status = "${s.sourceError}: ${e.message?.take(80)}"; return }
+            } catch (e: Throwable) { status = "${s.sourceError}: ${e.message?.take(80)}"; return }
         }
         val found = MamiCatalog.extractLinks(trimmed)
         if (found.isEmpty()) { status = s.importFailed; return }
@@ -328,7 +328,7 @@ fun MamiScreen(onBack: () -> Unit) {
                         MamiConfig.setSourceJson(context, sourceJson)
                         MamiConfig.setBaseUrl(context, baseUrl)
                         status = s.saved
-                    } catch (e: Exception) { status = "${s.sourceError}: ${e.message?.take(80)}" }
+                    } catch (e: Throwable) { status = "${s.sourceError}: ${e.message?.take(80)}" }
                 },
                 modifier = Modifier.fillMaxWidth(),
             ) { Text(s.save) }
@@ -367,7 +367,7 @@ fun MamiScreen(onBack: () -> Unit) {
                             conn.inputStream.bufferedReader().use { it.readText() }
                         }
                         importText(text)
-                    } catch (e: Exception) { status = "${s.fetchError}: ${e.message?.take(80)}" }
+                    } catch (e: Throwable) { status = "${s.fetchError}: ${e.message?.take(80)}" }
                     finally { busy = false }
                 }
             },
