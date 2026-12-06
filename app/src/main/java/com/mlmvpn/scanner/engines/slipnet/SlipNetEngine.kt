@@ -59,15 +59,29 @@ object SlipNetEngine {
             return false
         }
         if (client != null) { Log.w(TAG, "already running"); return true }
-        val c = Mobile.newClient(profile.domain, profile.resolvers, profile.dnsttPubkey, profile.tunnelType)
+        // The gomobile DNSTT core opens its own UDP sockets to the resolvers and does not
+        // protect() them, so they would re-enter the TUN and loop. Route the resolver
+        // queries through a local protected forwarder (127.0.0.1 bypasses the TUN; the
+        // forwarder protect()s its outbound socket to the real resolver). If the forwarder
+        // binds, point the DNSTT client at it; if newClient then rejects the loopback form,
+        // fall back to the original resolvers rather than fail to start.
+        val forwarderAddr = SlipNetDnsForwarder.start(profile.resolvers)
+        val resolverArg = forwarderAddr ?: profile.resolvers
+        val c = try {
+            Mobile.newClient(profile.domain, resolverArg, profile.dnsttPubkey, profile.tunnelType)
+        } catch (e: Throwable) {
+            Log.w(TAG, "newClient with forwarder resolver failed (${e.message}); falling back to original resolvers")
+            Mobile.newClient(profile.domain, profile.resolvers, profile.dnsttPubkey, profile.tunnelType)
+        }
         c.start()
         client = c
-        Log.i(TAG, "SlipNet DnsttClient started (tunnel=${profile.tunnelType}, domain=${profile.domain}, socks=${profile.socks5Port})")
+        Log.i(TAG, "SlipNet DnsttClient started (tunnel=${profile.tunnelType}, domain=${profile.domain}, socks=${profile.socks5Port}, resolver=${resolverArg})")
         return Tun2SocksManager.start(tunFd, profile.socks5Port)
     }
 
     fun stop() {
         client = null
+        runCatching { SlipNetDnsForwarder.stop() }
         Tun2SocksManager.stop()
     }
 
