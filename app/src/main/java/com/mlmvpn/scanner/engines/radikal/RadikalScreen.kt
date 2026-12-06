@@ -110,10 +110,10 @@ fun RadikalScreen(onBack: () -> Unit) {
     LaunchedEffect(Unit) { update() }
 
     Scaffold(
-        containerColor = com.mlmvpn.scanner.ui.settings.Ios.Background,
+        containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             TopAppBar(
-                title = { Text(s.title, color = com.mlmvpn.scanner.ui.settings.Ios.Label) },
+                title = { Text(s.title, color = MaterialTheme.colorScheme.onBackground) },
                 navigationIcon = { TextButton(onClick = onBack) { Text(s.back) } }
             )
         }
@@ -141,7 +141,7 @@ fun RadikalScreen(onBack: () -> Unit) {
                 Card(
                     Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.cardColors(containerColor = com.mlmvpn.scanner.ui.settings.Ios.Card),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
                 ) {
                     Row(
                         Modifier.fillMaxWidth().padding(12.dp),
@@ -153,7 +153,7 @@ fun RadikalScreen(onBack: () -> Unit) {
                                 .removePrefix("https://t.me/proxy?").removePrefix("https://t.me/webproxy?")
                                 .substringBefore('&').take(48),
                             style = MaterialTheme.typography.bodyMedium,
-                            color = com.mlmvpn.scanner.ui.settings.Ios.Label,
+                            color = MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.weight(1f),
                         )
                         TextButton(onClick = {

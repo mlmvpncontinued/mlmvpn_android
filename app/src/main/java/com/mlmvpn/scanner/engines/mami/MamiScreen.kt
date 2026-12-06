@@ -216,10 +216,10 @@ fun MamiScreen(onBack: () -> Unit) {
     }
 
     Scaffold(
-        containerColor = com.mlmvpn.scanner.ui.settings.Ios.Background,
+        containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             TopAppBar(
-                title = { Text(s.title, color = com.mlmvpn.scanner.ui.settings.Ios.Label) },
+                title = { Text(s.title, color = MaterialTheme.colorScheme.onBackground) },
                 navigationIcon = { TextButton(onClick = onBack) { Text(s.back) } }
             )
         }
@@ -369,9 +369,9 @@ fun MamiScreen(onBack: () -> Unit) {
 @Composable
 private fun ConnectButton(connected: Boolean, busy: Boolean, onClick: () -> Unit) {
     val ring = when {
-        connected -> com.mlmvpn.scanner.ui.settings.Ios.Green
-        busy -> com.mlmvpn.scanner.ui.settings.Ios.Orange
-        else -> com.mlmvpn.scanner.ui.settings.Ios.Gray
+        connected -> MaterialTheme.colorScheme.primary
+        busy -> MaterialTheme.colorScheme.tertiary
+        else -> MaterialTheme.colorScheme.outline
     }
     val label = if (connected || busy) L.loc.disconnect else L.loc.connect
     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
@@ -388,7 +388,7 @@ private fun ConnectButton(connected: Boolean, busy: Boolean, onClick: () -> Unit
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Icon(Icons.Default.PowerSettingsNew, contentDescription = null, tint = ring, modifier = Modifier.size(44.dp))
                 Spacer(Modifier.height(4.dp))
-                Text(label, color = com.mlmvpn.scanner.ui.settings.Ios.Label, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                Text(label, color = MaterialTheme.colorScheme.onSurface, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
             }
         }
     }
