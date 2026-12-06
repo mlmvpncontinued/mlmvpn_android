@@ -1,84 +1,137 @@
 package com.mlmvpn.scanner.engines.cottendns
 
-import android.util.Base64
-import org.json.JSONArray
-import org.json.JSONObject
+import android.content.Context
+import android.os.ParcelFileDescriptor
+import android.util.Log
+import com.mlmvpn.core.tunnel.Tun2SocksManager
+import com.mlmvpn.scanner.engines.slipnet.SlipNetDnsForwarder
+import java.io.File
 
-object WhiteDnsLink {
-    class Parsed(val configToml: String, val resolversText: String?)
+/**
+ * CottenDns engine (EXEC). Runs libcottendns_client.so via the system linker and bridges its
+ * SOCKS5 port into the VPN TUN through Tun2SocksManager.
+ *
+ * Inputs accepted:
+ *  - a whitedns:// / cottendns:// / stormdns:// / masterdns:// profile link  -> [startFromLink]
+ *  - WhiteDNS-exported client_config.toml + client_resolvers.txt            -> [start]
+ */
+object CottenDnsEngine {
+    private const val TAG = "CottenDnsEngine"
+    private const val DEFAULT_SOCKS_PORT = 18000
+    private const val LIB = "libcottendns_client.so"
 
-    private val SCHEMES = listOf("whitedns://", "cottendns://", "stormdns://", "masterdns://")
+    @Volatile private var process: Process? = null
 
-    fun parse(link: String): Parsed? {
-        val raw = link.trim()
-        val scheme = SCHEMES.firstOrNull { raw.startsWith(it, ignoreCase = true) } ?: return null
-        val blob = raw.substring(scheme.length).substringBefore('#').substringBefore('?').trim()
-
-        val text = decode(blob) ?: return null
-        val legacyByScheme = scheme.startsWith("stormdns") || scheme.startsWith("masterdns")
-
-        val map: Map<String, Any> = if (text.trimStart().startsWith("{")) {
-            val o = runCatching { JSONObject(text) }.getOrNull() ?: return null
-            o.keys().asSequence().associate { it.uppercase() to o.get(it) }
-        } else {
-            // Blob is already a TOML config: use it, only ensure the session-ID mode.
-            return Parsed(ensureSessionMode(text, legacyByScheme), null)
+    /**
+     * Connect straight from a profile link.
+     * @param fallbackResolvers used when the link carries no resolver list
+     */
+    fun startFromLink(
+        context: Context,
+        link: String,
+        tunFd: ParcelFileDescriptor,
+        fallbackResolvers: String? = null,
+    ): Boolean {
+        val parsed = WhiteDnsLink.parse(link) ?: run {
+            Log.e(TAG, "unsupported or malformed profile link")
+            return false
         }
-
-        fun pick(vararg names: String): Any? = names.firstNotNullOfOrNull { map[it] }
-
-        val domains = when (val d = pick("DOMAINS", "DOMAIN")) {
-            is JSONArray -> (0 until d.length()).map { d.getString(it) }
-            is String -> d.split(',')
-            else -> emptyList()
-        }.map { it.trim() }.filter { it.isNotEmpty() }
-        val key = pick("ENCRYPTION_KEY", "KEY", "ENCRYPTIONKEY")?.toString() ?: return null
-        if (domains.isEmpty()) return null
-
-        val serverType = pick("SERVER_TYPE", "SERVERTYPE")?.toString()?.lowercase()
-        val legacy = when (serverType) {
-            "stormdns", "masterdns", "storm", "master" -> true
-            "cottendns", "cotten" -> false
-            else -> legacyByScheme
-        }
-
-        val sb = StringBuilder()
-        sb.appendLine("DOMAINS = [${domains.joinToString(", ") { q(it) }}]")
-        sb.appendLine("ENCRYPTION_KEY = ${q(key)}")
-        pick("DATA_ENCRYPTION_METHOD", "METHOD", "ENCRYPTION_METHOD")?.toString()?.toIntOrNull()
-            ?.let { sb.appendLine("DATA_ENCRYPTION_METHOD = $it") }
-        sb.appendLine("PROTOCOL_TYPE = \"SOCKS5\"")
-        sb.appendLine("LISTEN_IP = \"127.0.0.1\"")
-        sb.appendLine("LISTEN_PORT = ${pick("LISTEN_PORT", "PORT")?.toString()?.toIntOrNull() ?: 18000}")
-        sb.appendLine("LEGACY_SESSION_ID = $legacy")
-        // Legacy servers only understand UDP/TXT; native servers can fall back to TCP/53.
-        sb.appendLine("RESOLVER_TRANSPORT = ${q(if (legacy) "udp" else "auto")}")
-
-        // Pass through any other TOML-style keys present in the blob (engine ignores unknown ones).
-        val handled = setOf("DOMAINS", "DOMAIN", "ENCRYPTION_KEY", "KEY", "ENCRYPTIONKEY", "SERVER_TYPE",
-            "SERVERTYPE", "DATA_ENCRYPTION_METHOD", "METHOD", "ENCRYPTION_METHOD", "LISTEN_PORT", "PORT",
-            "RESOLVERS", "RESOLVER_LIST", "LEGACY_SESSION_ID", "RESOLVER_TRANSPORT", "LISTEN_IP", "PROTOCOL_TYPE")
-        for ((k, v) in map) {
-            if (k in handled || !Regex("[A-Z0-9_]+").matches(k)) continue
-            when (v) {
-                is String -> sb.appendLine("$k = ${q(v)}")
-                is Number, is Boolean -> sb.appendLine("$k = $v")
-            }
-        }
-
-        val resolvers = when (val r = pick("RESOLVERS", "RESOLVER_LIST")) {
-            is JSONArray -> (0 until r.length()).joinToString("\n") { r.getString(it) }
-            is String -> r.replace(',', '\n')
-            else -> null
-        }
-        return Parsed(sb.toString(), resolvers)
+        return start(context, parsed.configToml, tunFd, parsed.resolversText ?: fallbackResolvers)
     }
 
-    private fun decode(blob: String): String? = runCatching {
-        // Accept standard and URL-safe base64, with or without padding.
-        val b = blob.replace('-', '+').replace('_', '/').let { it + "=".repeat((4 - it.length % 4) % 4) }
-        String(Base64.decode(b, Base64.DEFAULT), Charsets.UTF_8).removePrefix("\uFEFF")
-    }.getOrNull()
+    /** Start from a WhiteDNS client_config.toml (+ optional client_resolvers.txt contents). */
+    @Synchronized
+    fun start(
+        context: Context,
+        configToml: String,
+        tunFd: ParcelFileDescriptor,
+        resolversText: String? = null,
+    ): Boolean {
+        if (process?.isAlive == true) { Log.w(TAG, "already running"); return true }
+        process = null
 
-    private fun ensureSessionMode(toml: String, legacy: Boolean): String =
-        if (Regex("(?m)^\\s*LEGACY_SESSION_ID\\s*=").containsM
+        val toml = normalize(configToml)
+
+        if (!Regex("""(?m)^\s*DOMAINS\s*=\s*\[\s*".+?"""").containsMatchIn(toml)) {
+            Log.e(TAG, "config missing DOMAINS"); return false
+        }
+        if (!Regex("""(?m)^\s*ENCRYPTION_KEY\s*=\s*"[^"]+"""").containsMatchIn(toml)) {
+            Log.e(TAG, "config missing ENCRYPTION_KEY"); return false
+        }
+
+        val socksPort = Regex("""(?m)^\s*LISTEN_PORT\s*=\s*"?(\d+)"?""").find(toml)
+            ?.groupValues?.get(1)?.toIntOrNull() ?: DEFAULT_SOCKS_PORT
+
+        // Own working dir; config and resolvers sit side by side, as the client expects.
+        val workDir = File(context.filesDir, "cottendns").apply { mkdirs() }
+        val configFile = File(workDir, "client_config.toml").apply { writeText(toml) }
+        val resolversFile = File(workDir, "client_resolvers.txt")
+
+        if (resolversText != null) {
+            resolversFile.writeText(applyForwarder(normalize(resolversText)))
+        } else {
+            // Never reuse another profile's resolvers.
+            resolversFile.delete()
+            Log.w(TAG, "no resolvers supplied; client will use its own defaults")
+        }
+
+        val nativeDir = context.applicationInfo.nativeLibraryDir
+        val linker = if (android.os.Process.is64Bit()) "/system/bin/linker64" else "/system/bin/linker"
+        val cmd = mutableListOf(linker, "$nativeDir/$LIB", "--config", configFile.absolutePath)
+        if (resolversFile.exists()) { cmd += "--resolvers"; cmd += resolversFile.absolutePath }
+
+        val p = try {
+            ProcessBuilder(cmd).directory(workDir).redirectErrorStream(true).start()
+        } catch (e: Exception) {
+            Log.e(TAG, "failed to launch client: ${e.message}")
+            runCatching { SlipNetDnsForwarder.stop() }
+            return false
+        }
+        process = p
+
+        // Drain output so the pipe never blocks. Client logs never contain the config/key.
+        Thread {
+            runCatching { p.inputStream.bufferedReader().forEachLine { Log.d(TAG, it) } }
+        }.apply { isDaemon = true }.start()
+
+        // Fail fast on a bad config instead of starting tun2socks against a dead port.
+        Thread.sleep(500)
+        if (!p.isAlive) {
+            Log.e(TAG, "client exited immediately (code=${p.exitValue()}); check config")
+            process = null
+            runCatching { SlipNetDnsForwarder.stop() }
+            return false
+        }
+
+        Log.i(TAG, "CottenDns launched (socks=$socksPort)")
+        val ok = Tun2SocksManager.start(tunFd, socksPort)
+        if (!ok) stop()
+        return ok
+    }
+
+    private fun normalize(s: String) =
+        s.removePrefix("\uFEFF").replace("\r\n", "\n").replace('\r', '\n')
+
+    /**
+     * If the resolver list is exactly one plain IP[:port], route it through the local
+     * protect()ed forwarder to avoid the TUN self-loop. Lists/CIDRs pass through unchanged.
+     */
+    private fun applyForwarder(resolvers: String): String {
+        val entries = resolvers.lines().map { it.trim() }.filter { it.isNotEmpty() && !it.startsWith("#") }
+        val single = entries.singleOrNull()
+        if (single == null || !Regex("""(\d{1,3}\.){3}\d{1,3}(:\d+)?""").matches(single)) return resolvers
+        val fwd = SlipNetDnsForwarder.start(single) ?: return resolvers
+        Log.i(TAG, "single resolver $single -> forwarder $fwd")
+        return fwd + "\n"
+    }
+
+    @Synchronized
+    fun stop() {
+        process?.destroyForcibly()
+        process = null
+        runCatching { SlipNetDnsForwarder.stop() }
+        Tun2SocksManager.stop()
+    }
+
+    fun isRunning(): Boolean = process?.isAlive == true
+}
