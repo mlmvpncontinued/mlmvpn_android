@@ -2,7 +2,9 @@ package com.mlmvpn.scanner.engines.radikal
 
 import android.content.Intent
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.background
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.OpenInNew
@@ -11,6 +13,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
@@ -107,9 +110,10 @@ fun RadikalScreen(onBack: () -> Unit) {
     LaunchedEffect(Unit) { update() }
 
     Scaffold(
+        containerColor = com.mlmvpn.scanner.ui.settings.Ios.Background,
         topBar = {
             TopAppBar(
-                title = { Text(s.title) },
+                title = { Text(s.title, color = com.mlmvpn.scanner.ui.settings.Ios.Label) },
                 navigationIcon = { TextButton(onClick = onBack) { Text(s.back) } }
             )
         }
@@ -134,7 +138,11 @@ fun RadikalScreen(onBack: () -> Unit) {
                 Text(s.empty, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             tgLinks.take(100).forEach { link ->
-                OutlinedCard(Modifier.fillMaxWidth()) {
+                Card(
+                    Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = com.mlmvpn.scanner.ui.settings.Ios.Card),
+                ) {
                     Row(
                         Modifier.fillMaxWidth().padding(12.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -145,6 +153,7 @@ fun RadikalScreen(onBack: () -> Unit) {
                                 .removePrefix("https://t.me/proxy?").removePrefix("https://t.me/webproxy?")
                                 .substringBefore('&').take(48),
                             style = MaterialTheme.typography.bodyMedium,
+                            color = com.mlmvpn.scanner.ui.settings.Ios.Label,
                             modifier = Modifier.weight(1f),
                         )
                         TextButton(onClick = {

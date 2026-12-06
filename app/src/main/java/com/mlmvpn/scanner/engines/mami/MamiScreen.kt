@@ -8,13 +8,16 @@ import android.view.WindowManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.PowerSettingsNew
 import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.QrCodeScanner
@@ -24,9 +27,14 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
 import com.mlmvpn.scanner.MyVpnService
@@ -208,9 +216,10 @@ fun MamiScreen(onBack: () -> Unit) {
     }
 
     Scaffold(
+        containerColor = com.mlmvpn.scanner.ui.settings.Ios.Background,
         topBar = {
             TopAppBar(
-                title = { Text(s.title) },
+                title = { Text(s.title, color = com.mlmvpn.scanner.ui.settings.Ios.Label) },
                 navigationIcon = { TextButton(onClick = onBack) { Text(s.back) } }
             )
         }
@@ -220,12 +229,19 @@ fun MamiScreen(onBack: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(12.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            // ── the connect dial ──
-            val dialColor = when {
-                connected -> MaterialTheme.colorScheme.primary
-                connecting -> MamiPurple
-                phase == MyVpnService.Phase.FAILED && isOurs -> MaterialTheme.colorScheme.error
-                else -> MaterialTheme.colorScheme.outline
+            // ── the connect button: the app's canonical power dial ──
+            ConnectButton(connected = connected, busy = connecting || busy) {
+                when {
+                    connected -> {
+                        val stop = Intent(context, MyVpnService::class.java).apply { action = "STOP" }
+                        runCatching { com.mlmvpn.scanner.utils.SafeStart.service(context, stop) }
+                    }
+                    else -> {
+                        val uri = selected?.let { links.getOrNull(it) }
+                        if (uri == null) status = s.noCatalog
+                        else connect(uri)
+                    }
+                }
             }
             Text(
                 when {
@@ -234,39 +250,13 @@ fun MamiScreen(onBack: () -> Unit) {
                     isOurs && phase == MyVpnService.Phase.FAILED -> s.failed
                     else -> s.idle
                 },
-                style = MaterialTheme.typography.titleMedium,
-                color = dialColor,
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            Box(
-                Modifier.size(96.dp).border(
-                    BorderStroke(4.dp, dialColor), CircleShape
-                ),
-                contentAlignment = Alignment.Center,
-            ) {
-                if (connecting || busy) {
-                    CircularProgressIndicator(Modifier.size(96.dp), strokeWidth = 4.dp)
-                } else {
-                    TextButton(
-                        onClick = {
-                            when {
-                                connected -> {
-                                    val stop = Intent(context, MyVpnService::class.java).apply { action = "STOP" }
-                                    runCatching { com.mlmvpn.scanner.utils.SafeStart.service(context, stop) }
-                                }
-                                else -> {
-                                    val uri = selected?.let { links.getOrNull(it) }
-                                    if (uri == null) status = s.noCatalog
-                                    else connect(uri)
-                                }
-                            }
-                        },
-                        modifier = Modifier.size(96.dp),
-                        shape = CircleShape,
-                    ) { Text(if (connected) s.disconnect else s.connect, fontWeight = FontWeight.Bold) }
-                }
-            }
-
             status?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+
+            // ── the routing chips every engine page shows (all-apps / share-LAN / smart routing) ──
+            com.mlmvpn.scanner.ui.RouteChips()
 
             // ── catalog ──
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
@@ -372,6 +362,35 @@ fun MamiScreen(onBack: () -> Unit) {
                 }
             },
         )
+    }
+}
+
+/** The app's canonical power connect dial: 132dp circle, PowerSettingsNew icon, Ios ring. */
+@Composable
+private fun ConnectButton(connected: Boolean, busy: Boolean, onClick: () -> Unit) {
+    val ring = when {
+        connected -> com.mlmvpn.scanner.ui.settings.Ios.Green
+        busy -> com.mlmvpn.scanner.ui.settings.Ios.Orange
+        else -> com.mlmvpn.scanner.ui.settings.Ios.Gray
+    }
+    val label = if (connected || busy) L.loc.disconnect else L.loc.connect
+    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        Box(
+            modifier = Modifier
+                .size(132.dp)
+                .clip(CircleShape)
+                .background(ring.copy(alpha = 0.18f))
+                .border(3.dp, ring, CircleShape)
+                .semantics { contentDescription = label }
+                .clickable(role = Role.Button, onClick = onClick),
+            contentAlignment = Alignment.Center,
+        ) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Icon(Icons.Default.PowerSettingsNew, contentDescription = null, tint = ring, modifier = Modifier.size(44.dp))
+                Spacer(Modifier.height(4.dp))
+                Text(label, color = com.mlmvpn.scanner.ui.settings.Ios.Label, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+            }
+        }
     }
 }
 
