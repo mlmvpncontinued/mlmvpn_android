@@ -7,85 +7,94 @@ import com.mlmvpn.core.tunnel.Tun2SocksManager
 import com.mlmvpn.scanner.engines.slipnet.SlipNetDnsForwarder
 import java.io.File
 
-/**
- * CottenDns DNS-tunnel engine (EXEC).
- *
- * Runs the shipped `libcottendns_client.so` — a PIE Go binary (Android release from
- * WhiteDNS/CottenDns) — via the system linker with a TOML config, and bridges its
- * SOCKS5 port (`LISTEN_PORT` in the config) into the VPN TUN via Tun2SocksManager.
- *
- * CottenDns's Android distribution is a native .so (not a gomobile AAR), so unlike
- * SlipNet (which calls gomobile Java classes), this is an EXEC engine like the app's
- * aether/tor/lyrebird: the binary runs as a process, exposes a local SOCKS5 proxy,
- * and Tun2SocksManager routes the VPN TUN through it.
- *
- * **DNS self-loop fix:** CottenDns runs as a separate child process — VpnService.protect()
- * cannot reach its sockets. Its DNS queries to the configured resolver enter the TUN,
- * bridge into CottenDns's own SOCKS port, and loop (the 5-10s/100KB symptom). The fix:
- * before launching the binary, rewrite the TOML's DNS resolver field to point at a local
- * SlipNetDnsForwarder (127.0.0.1:<port>, loopback bypasses the TUN). The forwarder
- * protect()s its outbound socket to the real resolver, so the queries leave by the
- * physical network. The TOML field for the resolver is matched across common names
- * (RESOLVER, UPSTREAM_DNS, DNS_SERVER, DNS_ADDR, UPSTREAM, SERVER_DNS); if none match,
- * the engine falls back to the original config (slow but functional).
- */
 object CottenDnsEngine {
     private const val TAG = "CottenDnsEngine"
     private const val DEFAULT_SOCKS_PORT = 1080
     private const val LIB = "libcottendns_client.so"
+    private const val RESOLVERS_FILE = "client_resolvers.txt"
 
     @Volatile private var process: Process? = null
 
-    /** Write the TOML config, run the client via the linker, bridge SOCKS→TUN. */
-    fun start(context: Context, configToml: String, tunFd: ParcelFileDescriptor): Boolean {
+    /**
+     * @param configToml    contents of WhiteDNS's client_config.toml (used as-is)
+     * @param resolversText optional contents of the resolvers list that WhiteDNS exports
+     *                      with it (one IP[:port] per line). Written next to the config.
+     */
+    fun start(
+        context: Context,
+        configToml: String,
+        tunFd: ParcelFileDescriptor,
+        resolversText: String? = null,
+    ): Boolean {
         if (process != null) { Log.w(TAG, "already running"); return true }
 
-        // Parse LISTEN_PORT from the TOML (the client listens there as a SOCKS5 proxy).
-        val socksPort = Regex("""LISTEN_PORT\s*=\s*(\d+)""").find(configToml)
+        val toml = normalize(configToml)
+
+        val socksPort = Regex("""(?im)^\s*LISTEN_PORT\s*=\s*"?(\d+)"?""").find(toml)
             ?.groupValues?.get(1)?.toIntOrNull() ?: DEFAULT_SOCKS_PORT
 
-        // Rewrite the DNS resolver in the TOML to a local forwarder so CottenDns's DNS
-        // queries bypass the TUN instead of looping through its own SOCKS port.
-        val effectiveToml = rewriteResolver(configToml)
+        // Dedicated working dir so relative paths in the config (resolvers file etc.) resolve.
+        val workDir = File(context.filesDir, "cottendns").apply { mkdirs() }
 
-        val configFile = File(context.filesDir, "cotten_config.toml")
+        resolversText?.let { File(workDir, RESOLVERS_FILE).writeText(normalize(it)) }
+
+        val effectiveToml = rewriteResolver(toml, workDir)
+        val configFile = File(workDir, "client_config.toml")
         configFile.writeText(effectiveToml)
 
-        // Run the PIE .so via the system linker — the only way Android allows exec'ing a
-        // shipped binary on targetSdk >= 29 (W^X). nativeLibraryDir is where jniLibs land.
         val nativeDir = context.applicationInfo.nativeLibraryDir
         val linker = if (android.os.Process.is64Bit()) "/system/bin/linker64" else "/system/bin/linker"
-        val pb = ProcessBuilder(linker, "$nativeDir/$LIB", "-config", configFile.absolutePath)
+        val p = ProcessBuilder(linker, "$nativeDir/$LIB", "-config", configFile.absolutePath)
+            .directory(workDir)
             .redirectErrorStream(true)
-        process = pb.start()
-        Log.i(TAG, "CottenDns client launched (socks=$socksPort, config=${configFile.absolutePath})")
+            .start()
+        process = p
+
+        // Drain output so the pipe never blocks, and surface the client's logs.
+        Thread {
+            runCatching { p.inputStream.bufferedReader().forEachLine { Log.d(TAG, it) } }
+        }.apply { isDaemon = true }.start()
+
+        // Fail fast on a bad config instead of starting tun2socks against a dead port.
+        Thread.sleep(500)
+        if (!p.isAlive) {
+            Log.e(TAG, "client exited immediately (code=${p.exitValue()}); bad config?")
+            process = null
+            return false
+        }
+
+        Log.i(TAG, "CottenDns client launched (socks=$socksPort)")
         return Tun2SocksManager.start(tunFd, socksPort)
     }
 
+    /** Strip BOM, normalize line endings (Windows/exported files). */
+    private fun normalize(s: String) = s.removePrefix("\uFEFF").replace("\r\n", "\n").replace('\r', '\n')
+
     /**
-     * Find the DNS resolver in the TOML and replace it with a local forwarder address.
-     * Returns the original TOML unchanged if no resolver field is recognised.
+     * Single-resolver configs (string value) are redirected to the local forwarder to avoid the
+     * TUN self-loop. Array / resolvers-file setups (WhiteDNS's usual form) are passed through
+     * unchanged, since the forwarder handles only one upstream.
      */
-    private fun rewriteResolver(toml: String): String {
-        // Common field names for the DNS resolver across DNS-tunnel client TOML configs.
-        // The value is an IP address, optionally with :port (default 53).
+    private fun rewriteResolver(toml: String, workDir: File): String {
+        val keys = "RESOLVER|UPSTREAM_DNS|DNS_SERVER|DNS_ADDR|UPSTREAM|SERVER_DNS"
         val resolverRe = Regex(
-            """(?i)^\s*(RESOLVER|UPSTREAM_DNS|DNS_SERVER|DNS_ADDR|UPSTREAM|SERVER_DNS)\s*=\s*"((?:\d{1,3}\.){3}\d{1,3}(?::\d+)?)"\s*$""",
-            RegexOption.MULTILINE
+            """(?im)^\s*($keys)\s*=\s*["']((?:\d{1,3}\.){3}\d{1,3}(?::\d+)?)["']\s*(?:#.*)?$"""
         )
-        val match = resolverRe.find(toml) ?: run {
-            Log.i(TAG, "no DNS resolver field found in TOML; using original config")
+        val match = resolverRe.find(toml)
+        if (match == null) {
+            val multi = File(workDir, RESOLVERS_FILE).exists() ||
+                Regex("""(?im)^\s*(RESOLVERS?|$keys)\s*=\s*\[""").containsMatchIn(toml)
+            Log.i(TAG, if (multi) "multi-resolver config; passing through unchanged (no loop protection)"
+                       else "no resolver field found; using original config")
             return toml
         }
-        val originalResolver = match.groupValues[2]
-        // Start the forwarder with the original resolver as upstream.
-        val forwarderAddr = SlipNetDnsForwarder.start(originalResolver) ?: run {
-            Log.w(TAG, "DNS forwarder could not bind; using original resolver in config")
+        val original = match.groupValues[2]
+        val fwd = SlipNetDnsForwarder.start(original) ?: run {
+            Log.w(TAG, "DNS forwarder could not bind; using original resolver")
             return toml
         }
-        val rewritten = toml.replaceRange(match.range, "${match.groupValues[1]} = \"$forwarderAddr\"")
-        Log.i(TAG, "rewrote DNS resolver: $originalResolver -> $forwarderAddr")
-        return rewritten
+        Log.i(TAG, "rewrote DNS resolver: $original -> $fwd")
+        return toml.replaceRange(match.range, "${match.groupValues[1]} = \"$fwd\"")
     }
 
     fun stop() {
