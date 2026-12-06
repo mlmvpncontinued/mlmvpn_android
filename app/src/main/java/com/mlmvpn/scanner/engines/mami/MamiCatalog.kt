@@ -42,8 +42,10 @@ object MamiCatalog {
         prefs(ctx).edit().putString(KEY_HOST, host).apply()
         val trusted = source.signingKeys.associate { key ->
             key.id to run {
-                val spki = Base64.decode(key.spki, Base64.DEFAULT)
-                java.security.KeyFactory.getInstance("EC").generatePublic(java.security.spec.X509EncodedKeySpec(spki))
+                // key.spki is already the decoded X.509 SubjectPublicKeyInfo bytes (MamiConfig
+                // base64-decoded the JSON string at parse time), so use them directly.
+                java.security.KeyFactory.getInstance("EC")
+                    .generatePublic(java.security.spec.X509EncodedKeySpec(key.spki))
             }
         }
         val token = ensureToken(ctx, host)
@@ -163,9 +165,9 @@ object MamiCatalog {
     }
 
     // -- kept for the import sheet + RadikalScreen --
-    fun extractLinks(text: String): List<String>? {
+    fun extractLinks(text: String): List<String> {
         val prefixes = listOf("vless://", "vmess://", "trojan://", "ss://")
-        return text.lines().map { it.trim() }.filter { l -> prefixes.any { l.startsWith(it) } }.takeIf { it.isNotEmpty() }
+        return text.lines().map { it.trim() }.filter { l -> prefixes.any { l.startsWith(it) } }
     }
     fun linkName(link: String): String {
         val frag = link.substringAfter('#', "")
