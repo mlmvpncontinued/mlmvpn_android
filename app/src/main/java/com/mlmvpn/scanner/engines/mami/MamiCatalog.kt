@@ -1,237 +1,179 @@
 package com.mlmvpn.scanner.engines.mami
 
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import android.content.Context
+import android.util.Base64
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
+import java.util.UUID
 import java.util.concurrent.TimeUnit
 
 /**
- * The Mami catalog client.
+ * The Mami catalog client, rewritten against the REAL protocol (jadx'd MamiApi + MamiEnvelope +
+ * MamiDeadDrop). Replaces the tolerant-guess client.
  *
- * The wire format of the real service is not public (the app that uses it is closed, and its
- * domain, yamyamvpn.top, currently does not even resolve), so this client is deliberately
- * TOLERANT: it recognises the envelope shapes a signed-plus-encrypted catalog plausibly takes
- * (a JSON body with a b64 payload + signature, a compact or general JWS, or a binary
- * nonce||ciphertext body with detached signature headers), verifies the Ed25519 signature
- * against the source's trustedSigningKeys, and then tries the authenticated decryption modes
- * a 32-byte "storage" key plausibly keys (plain, AES-256-GCM with 12-byte nonce prefix,
- * ChaCha20-Poly1305, each with and without the audience as AAD). Every step reports WHICH
- * shape worked or failed, so "did not match" is a diagnostic, not a dead end.
+ * Flow: resolve the live host from the dead-drops (Google Doc + GitHub, NOT the dead
+ * yamyamvpn.top) -> POST /api/v1/device/register {deviceId, client} -> Bearer token -> for each
+ * payload version [8..3]: MamiEnvelope.newRequest -> POST /api/v1/catalog (Bearer, the signed
+ * request body) -> MamiEnvelope.open (ECDSA verify + RSA-OAEP unwrap + AES-GCM decrypt) ->
+ * parse the plaintext catalog into VLESS URIs the app connects through Xray.
  *
- * Whatever links come out are standard VLESS/VMess/Trojan/SS URIs the app already connects
- * through its Xray core (NODE_URI), same as every other config source.
+ * Whatever VLESS/VMess/Trojan/SS URIs come out are standard NODE_URI configs, same as every other
+ * source. extractLinks/linkName are kept for the import sheet and RadikalScreen.
  */
 object MamiCatalog {
-
-    data class Result(
-        val links: List<String>,
-        /** Which envelope shape was recognised, for the screen's status line. */
-        val envelope: String,
-        /** Which decryption mode worked ("plain" when the payload was signed only). */
-        val decryptMode: String,
-    )
-
-    class FetchException(message: String) : Exception(message)
-
+    private val JSON = "application/json; charset=utf-8".toMediaType()
     private val client = OkHttpClient.Builder()
-        .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(30, TimeUnit.SECONDS)
-        .build()
+        .connectTimeout(15, TimeUnit.SECONDS).readTimeout(40, TimeUnit.SECONDS).build()
+    private val PAYLOAD_VERSIONS = intArrayOf(8, 7, 6, 5, 4, 3)
+    private const val PREFS = "mami_state"
+    private const val KEY_DEVICE = "deviceId"
+    private const val KEY_TOKEN = "accessToken"
+    private const val KEY_HOST = "host"
 
-    private val LINK_PREFIXES = listOf("vless://", "vmess://", "trojan://", "ss://")
+    data class Result(val links: List<String>, val envelope: String, val decryptMode: String)
 
-    suspend fun fetch(
-        baseUrl: String,
-        source: MamiConfig.Source,
-    ): Result = withContext(Dispatchers.IO) {
-        val url = baseUrl.removeSuffix("/") + "/" + source.endpoint.removePrefix("/")
-        val req = Request.Builder().url(url).get()
-            .header("User-Agent", "MLMVPN")
-            // "audience" binding, sent both ways a server might read it.
-            .header("X-Audience", source.audience)
-            .header("Accept", "application/json, application/octet-stream")
-            .build()
-        val body = client.newCall(req).execute().use { res ->
-            if (!res.isSuccessful) throw FetchException("HTTP ${res.code}")
-            val bytes = res.body?.bytes() ?: throw FetchException("empty body")
-            val detachedSig = res.header("X-Signature")
-            val detachedKid = res.header("X-Key-Id") ?: res.header("X-Kid")
-            Triple(bytes, detachedSig, detachedKid)
-        }
-
-        val (payload, signature, keyId, envelope) = openEnvelope(body.first, body.second, body.third)
-        verify(source, payload, signature, keyId)
-
-        val (plain, mode) = decryptPayload(source, payload)
-        val links = extractLinks(plain)
-            ?: throw FetchException("signature OK ($envelope / $mode) but no vless:// link inside")
-        Result(links, envelope, mode)
-    }
-
-    // ── envelope ───────────────────────────────────────────────────────────────────
-
-    private data class Envelope(val payload: ByteArray, val signature: ByteArray?, val keyId: String?, val kind: String)
-
-    /** Recognise the envelope and pull out (payload, signature, keyId). Signature may be null. */
-    private fun openEnvelope(bytes: ByteArray, detachedSig: String?, detachedKid: String?): Envelope {
-        val text = bytes.toString(Charsets.UTF_8)
-        // JWS compact FIRST: base64url(header).base64url(payload).base64url(signature) is not
-        // valid JSON, so the JSONObject attempt below would throw and skip this shape.
-        if (text.trim().count { it == '.' } == 2) {
-            val parts = text.trim().split('.')
-            val header = runCatching {
-                JSONObject(String(Ed25519.b64UrlDecode(parts[0]) ?: ByteArray(0), Charsets.UTF_8))
-            }.getOrNull()
-            val payload = Ed25519.b64UrlDecode(parts[1])
-            val sig = Ed25519.b64UrlDecode(parts[2])
-            if (payload != null && sig != null) {
-                return Envelope(payload, sig, header?.optString("kid"), "jws-compact")
+    suspend fun fetch(baseUrl: String, source: MamiConfig.Source): Result = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        val ctx = appContext ?: throw IllegalStateException("MamiCatalog: no app context")
+        val host = (MamiDeadDrop.resolve() ?: prefs(ctx).getString(KEY_HOST, null) ?: baseUrl).trimEnd('/')
+        prefs(ctx).edit().putString(KEY_HOST, host).apply()
+        val trusted = source.signingKeys.associate { key ->
+            key.id to run {
+                val spki = Base64.decode(key.spki, Base64.DEFAULT)
+                java.security.KeyFactory.getInstance("EC").generatePublic(java.security.spec.X509EncodedKeySpec(spki))
             }
         }
-        val asJson = runCatching { JSONObject(text) }.getOrNull()
-        if (asJson != null) {
-            // {payload|data: b64, sig|signature: b64, kid|keyId: id}
-            val payloadField = firstOf(asJson, "payload", "data", "body")
-            val sigField = firstOf(asJson, "sig", "signature")
-            if (payloadField != null) {
-                val payload = Ed25519.b64UrlDecode(payloadField)
-                    ?: runCatching { java.util.Base64.getDecoder().decode(payloadField) }.getOrNull()
-                val sig = sigField?.let { b64Flexible(it) }
-                if (payload != null) return Envelope(payload, sig, asJson.optStringOrNull("kid") ?: asJson.optStringOrNull("keyId"), "json-payload")
+        val token = ensureToken(ctx, host)
+        val recipient = MamiIdentity.freshRecipient(ctx)
+        // endpoint is a full path like /api/v1/catalog -> host + endpoint
+        val catUrl = host + (if (source.endpoint.startsWith("/")) source.endpoint else "/api/v1/" + source.endpoint)
+        var lastErr: String? = null
+        for (pv in PAYLOAD_VERSIONS) {
+            val req = MamiEnvelope.newRequest(source.audience, 0L, pv, recipient, 0L)
+            val resp = try {
+                http(ctx, catUrl, "POST", req.body, token)
+            } catch (e: Exception) { lastErr = "http: ${e.message}"; continue }
+            if (resp.first == 401) {
+                // token rejected -> re-register once
+                prefs(ctx).edit().remove(KEY_TOKEN).apply()
+                val tok2 = ensureToken(ctx, host)
+                val resp2 = runCatching { http(ctx, catUrl, "POST", req.body, tok2) }.getOrNull()
+                if (resp2 == null || resp2.first !in 200..299) { lastErr = "401 after refresh"; continue }
+                val opened = openEnvelope(resp2.second, req.ctx, trusted)
+                if (opened != null) return@withContext buildResult(opened, host, pv)
+                continue
             }
-            // JWS general: {payload: b64url, signatures: [{protected|header, signature}]}
-            val sigs = asJson.optJSONArray("signatures")
-            if (asJson.has("payload") && sigs != null && sigs.length() > 0) {
-                val s0 = sigs.optJSONObject(0) ?: JSONObject()
-                val sig = b64Flexible(s0.optString("signature"))
-                val kid = runCatching {
-                    val hdr = if (s0.has("protected"))
-                        JSONObject(String(Ed25519.b64UrlDecode(s0.getString("protected")) ?: ByteArray(0), Charsets.UTF_8))
-                    else s0.optJSONObject("header") ?: JSONObject()
-                    hdr.optString("kid")
-                }.getOrNull()
-                val payload = Ed25519.b64UrlDecode(asJson.getString("payload"))
-                if (payload != null && sig != null) return Envelope(payload, sig, kid, "jws-general")
+            if (resp.first !in 200..299) { lastErr = "HTTP ${resp.first}"; continue }
+            val opened = openEnvelope(resp.second, req.ctx, trusted)
+            if (opened != null) return@withContext buildResult(opened, host, pv)
+            lastErr = "envelope open failed"
+        }
+        throw IllegalStateException("Mami catalog fetch failed (${lastErr ?: "no version matched"})")
+    }
+
+    private fun openEnvelope(body: String, ctx: MamiEnvelope.RequestCtx, trusted: Map<String, java.security.PublicKey>): MamiEnvelope.Opened? =
+        try { MamiEnvelope.open(body.toByteArray(Charsets.UTF_8), ctx, trusted, 0L) } catch (_: Exception) { null }
+
+    private fun buildResult(opened: MamiEnvelope.Opened, host: String, pv: Int): Result {
+        val links = extractVless(String(opened.plaintext, Charsets.UTF_8))
+        return Result(links, "dead-drop:$host", "real-envelope/v$pv")
+    }
+
+    private fun ensureToken(ctx: Context, host: String): String {
+        prefs(ctx).getString(KEY_TOKEN, null)?.let { return it }
+        val deviceId = prefs(ctx).getString(KEY_DEVICE, null) ?: UUID.randomUUID().toString().also { prefs(ctx).edit().putString(KEY_DEVICE, it).apply() }
+        val body = JSONObject()
+            .put("deviceId", deviceId)
+            .put("client", JSONObject().put("p", "android").put("v", "1.0.12").put("c", 56))
+            .toString()
+        val (code, resp) = http(ctx, "$host/api/v1/device/register", "POST", body, null)
+        if (code !in 200..299) throw IllegalStateException("Mami register failed: HTTP $code")
+        val access = JSONObject(resp).optString("accessToken").ifBlank { JSONObject(resp).optString("access") }
+        if (access.isEmpty()) throw IllegalStateException("Mami register: no token in response")
+        prefs(ctx).edit().putString(KEY_TOKEN, access).apply()
+        return access
+    }
+
+    private fun http(ctx: Context, url: String, method: String, body: String?, bearer: String?): Pair<Int, String> {
+        val rb = Request.Builder().url(url)
+            .header("Accept", "application/json")
+            .header("Accept-Encoding", "identity")
+            .header("Cache-Control", "no-store")
+            .header("User-Agent", "Dalvik/2.1.0 (Linux; U; Android 14; Android device Build/UP1A.231005.007")
+            .header("X-YY-Client", "0fb27d68b9dfe7fcf111e3b05ab73a917d3a6f32eb050e27")
+        if (bearer != null) rb.header("Authorization", "Bearer $bearer")
+        if (body != null) rb.method(method, body.toRequestBody(JSON)) else rb.method(method, null)
+        client.newCall(rb.build()).execute().use { res ->
+            val text = res.body?.string() ?: ""
+            return res.code to text
+        }
+    }
+
+    /** Parse the decrypted catalog JSON into VLESS URIs. */
+    fun extractVless(plaintext: String): List<String> {
+        val out = mutableListOf<String>()
+        try {
+            val root = JSONObject(plaintext)
+            val servers = root.optJSONArray("servers") ?: return emptyList()
+            for (i in 0 until servers.length()) {
+                val s = servers.optJSONObject(i) ?: continue
+                val uri = serverToVless(s) ?: continue
+                if (uri.isNotEmpty()) out.add(uri)
+            }
+        } catch (_: Exception) {}
+        return out
+    }
+
+    private fun serverToVless(s: JSONObject): String? {
+        val protocol = s.optString("protocol")
+        if (protocol != "vless" && protocol != "vless-xhttp" && protocol != "vless-raw-reality" && protocol != "vless-grpc-reality" && protocol != "trojan") return null
+        val host = s.optString("host").ifBlank { return null }
+        val port = s.optInt("port").takeIf { it > 0 } ?: return null
+        val vless = s.optJSONObject("vless") ?: return null
+        val uuid = vless.optString("uuid").ifBlank { return null }
+        val tlsName = s.optString("tlsServerName").ifBlank { host }
+        val network = vless.optString("network", "raw")
+        val security = vless.optString("security", "tls")
+        val params = StringBuilder()
+        fun p(k: String, v: String) { if (v.isNotBlank()) { if (params.isNotEmpty()) params.append("&"); params.append(k).append("=").append(java.net.URLEncoder.encode(v, "UTF-8")) } }
+        p("security", security); p("sni", tlsName); p("type", network); p("fp", "chrome")
+        when (security) {
+            "reality" -> {
+                val r = vless.optJSONObject("reality")
+                if (r != null) { p("pbk", r.optString("publicKey")); p("sid", r.optString("shortId")); p("spx", r.optString("spiderX", "/")) }
+            }
+            "tls" -> {
+                val t = vless.optJSONObject("tls")
+                if (t != null) { p("alpn", t.optJSONArray("alpn")?.let { a -> (0 until a.length()).joinToString(",") { a.optString(it) } } ?: "") }
             }
         }
-        // Binary body with a detached signature in headers: [nonce][ciphertext+tag].
-        if (detachedSig != null) {
-            val sig = b64Flexible(detachedSig)
-            if (sig != null) return Envelope(bytes, sig, detachedKid, "binary-detached")
+        when (network) {
+            "ws" -> { val w = vless.optJSONObject("ws"); if (w != null) { p("host", w.optString("host")); p("path", w.optString("path", "/")) } }
+            "grpc" -> { val g = vless.optJSONObject("grpc"); if (g != null) p("serviceName", g.optString("serviceName")) }
+            "xhttp" -> { val x = vless.optJSONObject("xhttp"); if (x != null) { p("host", x.optString("host")); p("path", x.optString("path", "/")); p("mode", x.optString("mode", "auto")) } }
+            "httpupgrade" -> { val h = vless.optJSONObject("httpupgrade"); if (h != null) { p("host", h.optString("host")); p("path", h.optString("path", "/")) } }
         }
-        // Unsigned JSON catalog: accepted only as a documented fallback so the tile is testable
-        // against any mirror; the fetcher still records which envelope this was.
-        if (asJson != null && (asJson.has("configs") || asJson.has("servers") || asJson.has("catalog"))) {
-            return Envelope(bytes, null, null, "json-unsigned")
-        }
-        throw FetchException("unrecognised envelope (${bytes.size}B body)")
+        val flow = vless.optString("flow")
+        if (flow.isNotEmpty()) p("flow", flow)
+        val name = s.optString("country").ifBlank { s.optString("city").ifBlank { host } }
+        return "vless://$uuid@$host:$port?${params}#${java.net.URLEncoder.encode(name, "UTF-8")}"
     }
 
-    /** Verify, or throw a sentence that names the failure. */
-    private fun verify(source: MamiConfig.Source, payload: ByteArray, signature: ByteArray?, keyId: String?) {
-        if (signature == null) {
-            throw FetchException("catalog is not signed -- rejected (trustedSigningKeys exist)")
-        }
-        val candidates = source.signingKeys.filter { keyId == null || it.id == keyId }
-        if (candidates.isEmpty()) throw FetchException("no trusted key named '$keyId'")
-        val matched = candidates.any { CatalogSignatures.verify(it.spki, payload, signature) }
-        if (!matched) throw FetchException("signature did not verify against key '${candidates.first().id}' (${candidates.first().kind})")
+    // -- kept for the import sheet + RadikalScreen --
+    fun extractLinks(text: String): List<String>? {
+        val prefixes = listOf("vless://", "vmess://", "trojan://", "ss://")
+        return text.lines().map { it.trim() }.filter { l -> prefixes.any { l.startsWith(it) } }.takeIf { it.isNotEmpty() }
     }
-
-    // ── decryption ────────────────────────────────────────────────────────────────
-
-    private fun decryptPayload(source: MamiConfig.Source, payload: ByteArray): Pair<String, String> {
-        // 1. The payload may simply be the signed plaintext.
-        val utf8 = payload.toString(Charsets.UTF_8)
-        if (LINK_PREFIXES.any { utf8.contains(it) } || utf8.trimStart().startsWith("{") || utf8.trimStart().startsWith("[")) {
-            return utf8 to "plain"
-        }
-        val key = source.storageKey
-        val aad = source.audience.toByteArray(Charsets.UTF_8)
-        // 2. AES-256-GCM, nonce = first 12 bytes.
-        aesGcm(key, payload, null)?.let { return it to "aes-256-gcm" }
-        aesGcm(key, payload, aad)?.let { return it to "aes-256-gcm+aad" }
-        // 3. ChaCha20-Poly1305 (Conscrypt provides it on modern Androids), 12-byte nonce.
-        chaCha20(key, payload, null)?.let { return it to "chacha20-poly1305" }
-        chaCha20(key, payload, aad)?.let { return it to "chacha20-poly1305+aad" }
-        throw FetchException("payload decrypt failed (tried plain / AES-GCM / ChaCha20-Poly1305)")
-    }
-
-    private fun aesGcm(key: ByteArray, payload: ByteArray, aad: ByteArray?): String? = runCatching {
-        if (payload.size < 29) return null
-        val cipher = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(
-            javax.crypto.Cipher.DECRYPT_MODE,
-            javax.crypto.spec.SecretKeySpec(key, "AES"),
-            javax.crypto.spec.GCMParameterSpec(128, payload, 0, 12),
-        )
-        aad?.let { cipher.updateAAD(it) }
-        String(cipher.doFinal(payload, 12, payload.size - 12), Charsets.UTF_8)
-    }.getOrNull()
-
-    private fun chaCha20(key: ByteArray, payload: ByteArray, aad: ByteArray?): String? = runCatching {
-        if (payload.size < 29) return null
-        val cipher = javax.crypto.Cipher.getInstance("ChaCha20-Poly1305")
-        cipher.init(
-            javax.crypto.Cipher.DECRYPT_MODE,
-            javax.crypto.spec.SecretKeySpec(key, "ChaCha20"),
-            javax.crypto.spec.IvParameterSpec(payload.copyOfRange(0, 12)),
-        )
-        aad?.let { cipher.updateAAD(it) }
-        String(cipher.doFinal(payload, 12, payload.size - 12), Charsets.UTF_8)
-    }.getOrNull()
-
-    // ── link extraction ───────────────────────────────────────────────────────────
-
-    /** vless:// etc. links from plaintext or from a whole-blob base64 subscription. */
-    fun extractLinks(text: String): List<String> {
-        val direct = scanLinks(text)
-        if (direct.isNotEmpty()) return direct
-        val decoded = runCatching {
-            val cleaned = text.trim().replace("\n", "").replace("\r", "")
-            String(java.util.Base64.getDecoder().decode(cleaned), Charsets.UTF_8)
-        }.getOrNull() ?: return emptyList()
-        return scanLinks(decoded)
-    }
-
-    private fun scanLinks(text: String): List<String> {
-        return text.split("\n", "\r", " ", ",", ";", "\"", "'", "<", ">")
-            .map { it.trim() }
-            .filter { link -> LINK_PREFIXES.any { link.startsWith(it) } }
-            .distinct()
-    }
-
-    // ── helpers ───────────────────────────────────────────────────────────────────
-
-    private fun firstOf(j: JSONObject, vararg names: String): String? {
-        for (n in names) { val v = j.optString(n, ""); if (v.isNotEmpty()) return v }
-        return null
-    }
-
-    private fun JSONObject.optStringOrNull(key: String): String? {
-        val v = optString(key, "")
-        return v.ifEmpty { null }
-    }
-
-    private fun b64Flexible(s: String): ByteArray? {
-        Ed25519.b64UrlDecode(s)?.let { return it }
-        return runCatching { java.util.Base64.getDecoder().decode(s.trim()) }.getOrNull()
-    }
-
-    /** Stable display name for a link: the fragment, else host:port. */
     fun linkName(link: String): String {
-        val fragment = link.substringAfterLast("#", "").let {
-            if (it.isNotEmpty()) runCatching { java.net.URLDecoder.decode(it, "UTF-8") }.getOrDefault(it) else it
-        }
-        if (fragment.isNotEmpty()) return fragment.take(40)
-        val body = link.substringAfter("://")
-        val host = body.substringBefore('/').substringBefore('?')
-        return host.ifEmpty { link.take(40) }
+        val frag = link.substringAfter('#', "")
+        if (frag.isNotEmpty()) return java.net.URLDecoder.decode(frag, "UTF-8")
+        return link.removePrefix("vless://").removePrefix("vmess://").removePrefix("trojan://").removePrefix("ss://").substringBefore('?').take(32)
     }
 
-    /** Persist the catalog as JSON the screen can rebuild from (used by MamiConfig.cacheCatalog). */
-    fun toJson(links: List<String>): String = JSONArray(links).toString()
+    @Volatile private var appContext: Context? = null
+    fun init(context: Context) { appContext = context.applicationContext }
+    private fun prefs(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 }

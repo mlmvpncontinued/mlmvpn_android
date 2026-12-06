@@ -125,6 +125,9 @@ fun MamiScreen(onBack: () -> Unit) {
     val s = L.loc
     val scope = rememberCoroutineScope()
 
+    // Initialise the catalog client's app context (for the identity + token store) once.
+    LaunchedEffect(Unit) { com.mlmvpn.scanner.engines.mami.MamiCatalog.init(context) }
+
     var sourceJson by remember { mutableStateOf(MamiConfig.sourceJson(context)) }
     var baseUrl by remember { mutableStateOf(MamiConfig.baseUrl(context)) }
     var links by remember { mutableStateOf(MamiConfig.cachedLinks(context)) }
