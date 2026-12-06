@@ -196,30 +196,44 @@ fun LanScreen(
     val onScreen = com.mlmvpn.scanner.ui.rememberOnScreen()
     LaunchedEffect(Unit) {
         while (true) {
-            // Off the main thread: LanShare.status walks every network interface (a netlink
-            // query) and LanClients reads two files under /proc. Neither is slow, but at one
-            // pass every two seconds for as long as this screen is open they are exactly the
-            // kind of small main-thread I/O that shows up as dropped frames while scrolling.
-            val fresh = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                LanShare.status(context)
+            // A failed poll cycle must not crash the UI: LanShare.status walks network
+            // interfaces, LanRelay.sync binds a socket, LanSetupServer.sync and
+            // LanNotification.sync do I/O on the main thread -- any of them can throw on
+            // a device whose tunnel just came up (a race between the engine publishing its
+            // SOCKS port and this poll reading it). Cancellation is rethrown so Compose can
+            // dispose the effect; everything else is logged and the next tick retries.
+            try {
+                // Off the main thread: LanShare.status walks every network interface (a netlink
+                // query) and LanClients reads two files under /proc. Neither is slow, but at one
+                // pass every two seconds for as long as this screen is open they are exactly the
+                // kind of small main-thread I/O that shows up as dropped frames while scrolling.
+                val fresh = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    LanShare.status(context)
+                }
+                // The relay and the setup server follow the same facts this screen draws, so they
+                // are brought up and down here rather than on a schedule of their own -- two
+                // watchers of one condition is two things to get out of step. The relay goes
+                // first: it owns the port the setup page is about to publish, and its bind
+                // result is what decides that port, so a page built before it would advertise
+                // the wrong one for a tick.
+                val relayPort = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    LanRelay.sync(context, fresh)
+                }
+                val shared = fresh.copy(relayPort = relayPort)
+                LanSetupServer.sync(context, shared)
+                LanNotification.sync(context, shared)
+                status = shared.copy(
+                    clients = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        LanClients.snapshot(LanSetupServer.seenClients())
+                    },
+                )
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                android.util.Log.w("LanScreen", "poll cycle failed: ${e.message}")
             }
-            // The relay and the setup server follow the same facts this screen draws, so they
-            // are brought up and down here rather than on a schedule of their own -- two
-            // watchers of one condition is two things to get out of step. The relay goes first:
-            // it owns the port the setup page is about to publish, and its bind result is what
-            // decides that port, so a page built before it would advertise the wrong one for a
-            // tick.
-            val relayPort = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                LanRelay.sync(context, fresh)
-            }
-            val shared = fresh.copy(relayPort = relayPort)
-            LanSetupServer.sync(context, shared)
-            LanNotification.sync(context, shared)
-            status = shared.copy(
-                clients = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                    LanClients.snapshot(LanSetupServer.seenClients())
-                },
-            )
+            // The wait stays outside the try so a failed cycle still waits before retrying
+            // rather than spinning.
             val wasOnScreen = onScreen.value
             kotlinx.coroutines.withTimeoutOrNull(if (wasOnScreen) 2_000L else 10_000L) {
                 androidx.compose.runtime.snapshotFlow { onScreen.value }.first { it != wasOnScreen }
