@@ -182,13 +182,15 @@ object ZapretInterceptor {
         // 3. open the outgoing socket
         val remote = try {
             Socket().apply {
-                // Protect this socket from looping back through the VpnService's TUN:
-                // the caller (VpnService) is expected to have called
-                // `protect(socket)` on it before connect. Since we do not have a
-                // reference to the VpnService here, MyVpnService must protect the
-                // interceptor's outgoing sockets by intercepting them via a
-                // SocketFactory. For this slice we connect directly; the
-                // follow-up wiring passes a SocketFactory in.
+                // Protect this socket from the VpnService's TUN before connecting.
+                // Without protect(), the connect() to the real destination is routed back
+                // through the TUN -- which, when Zapret is the active engine, bridges into
+                // THIS interceptor's SOCKS port, forming an infinite loop that stalls every
+                // connection (the "5-10s per 100KB" symptom). MyVpnService.instance is the
+                // live VpnService; protect(socket) excludes the fd from the VPN routing
+                // exactly like every other engine's outgoing socket (NodesTab, GstFront,
+                // SoftEtherProbe, OpenVpnSplitRelay all use this same call).
+                runCatching { com.mlmvpn.scanner.MyVpnService.instance?.protect(this) }
                 connect(InetSocketAddress(host, port), 15_000)
             }
         } catch (e: IOException) {
