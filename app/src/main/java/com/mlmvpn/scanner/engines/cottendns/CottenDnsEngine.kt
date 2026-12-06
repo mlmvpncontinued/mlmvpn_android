@@ -7,19 +7,18 @@ import com.mlmvpn.core.tunnel.Tun2SocksManager
 import com.mlmvpn.scanner.engines.slipnet.SlipNetDnsForwarder
 import java.io.File
 
+/**
+ * CottenDns engine accepting WhiteDNS exports:
+ *  - client_config.toml  (used as-is; unknown keys are ignored by the client's TOML loader)
+ *  - client_resolvers.txt (one IP/CIDR per line; passed via --resolvers)
+ */
 object CottenDnsEngine {
     private const val TAG = "CottenDnsEngine"
-    private const val DEFAULT_SOCKS_PORT = 1080
+    private const val DEFAULT_SOCKS_PORT = 18000
     private const val LIB = "libcottendns_client.so"
-    private const val RESOLVERS_FILE = "client_resolvers.txt"
 
     @Volatile private var process: Process? = null
 
-    /**
-     * @param configToml    contents of WhiteDNS's client_config.toml (used as-is)
-     * @param resolversText optional contents of the resolvers list that WhiteDNS exports
-     *                      with it (one IP[:port] per line). Written next to the config.
-     */
     fun start(
         context: Context,
         configToml: String,
@@ -30,71 +29,65 @@ object CottenDnsEngine {
 
         val toml = normalize(configToml)
 
-        val socksPort = Regex("""(?im)^\s*LISTEN_PORT\s*=\s*"?(\d+)"?""").find(toml)
+        // Required by the client; fail early with a clear message.
+        if (!Regex("""(?m)^\s*DOMAINS\s*=\s*\[\s*".+?"""").containsMatchIn(toml)) {
+            Log.e(TAG, "config missing DOMAINS"); return false
+        }
+        if (!Regex("""(?m)^\s*ENCRYPTION_KEY\s*=\s*"[^"]+"""").containsMatchIn(toml)) {
+            Log.e(TAG, "config missing ENCRYPTION_KEY"); return false
+        }
+
+        val socksPort = Regex("""(?m)^\s*LISTEN_PORT\s*=\s*"?(\d+)"?""").find(toml)
             ?.groupValues?.get(1)?.toIntOrNull() ?: DEFAULT_SOCKS_PORT
 
-        // Dedicated working dir so relative paths in the config (resolvers file etc.) resolve.
+        // Own working dir; all files the client needs sit side by side (as the project requires).
         val workDir = File(context.filesDir, "cottendns").apply { mkdirs() }
+        val configFile = File(workDir, "client_config.toml").apply { writeText(toml) }
+        val resolversFile = File(workDir, "client_resolvers.txt")
 
-        resolversText?.let { File(workDir, RESOLVERS_FILE).writeText(normalize(it)) }
-
-        val effectiveToml = rewriteResolver(toml, workDir)
-        val configFile = File(workDir, "client_config.toml")
-        configFile.writeText(effectiveToml)
+        if (resolversText != null) {
+            resolversFile.writeText(applyForwarder(normalize(resolversText)))
+        } else if (!resolversFile.exists()) {
+            Log.w(TAG, "no resolvers supplied; client will use its own defaults/fail")
+        }
 
         val nativeDir = context.applicationInfo.nativeLibraryDir
         val linker = if (android.os.Process.is64Bit()) "/system/bin/linker64" else "/system/bin/linker"
-        val p = ProcessBuilder(linker, "$nativeDir/$LIB", "-config", configFile.absolutePath)
-            .directory(workDir)
-            .redirectErrorStream(true)
-            .start()
+        val cmd = mutableListOf(linker, "$nativeDir/$LIB", "--config", configFile.absolutePath)
+        if (resolversFile.exists()) { cmd += "--resolvers"; cmd += resolversFile.absolutePath }
+
+        val p = ProcessBuilder(cmd).directory(workDir).redirectErrorStream(true).start()
         process = p
 
-        // Drain output so the pipe never blocks, and surface the client's logs.
         Thread {
             runCatching { p.inputStream.bufferedReader().forEachLine { Log.d(TAG, it) } }
         }.apply { isDaemon = true }.start()
 
-        // Fail fast on a bad config instead of starting tun2socks against a dead port.
         Thread.sleep(500)
         if (!p.isAlive) {
-            Log.e(TAG, "client exited immediately (code=${p.exitValue()}); bad config?")
+            Log.e(TAG, "client exited immediately (code=${p.exitValue()}); check config")
             process = null
             return false
         }
 
-        Log.i(TAG, "CottenDns client launched (socks=$socksPort)")
+        Log.i(TAG, "CottenDns launched (socks=$socksPort)")
         return Tun2SocksManager.start(tunFd, socksPort)
     }
 
-    /** Strip BOM, normalize line endings (Windows/exported files). */
-    private fun normalize(s: String) = s.removePrefix("\uFEFF").replace("\r\n", "\n").replace('\r', '\n')
+    private fun normalize(s: String) =
+        s.removePrefix("\uFEFF").replace("\r\n", "\n").replace('\r', '\n')
 
     /**
-     * Single-resolver configs (string value) are redirected to the local forwarder to avoid the
-     * TUN self-loop. Array / resolvers-file setups (WhiteDNS's usual form) are passed through
-     * unchanged, since the forwarder handles only one upstream.
+     * If the resolver list is exactly one plain IP[:port], route it through the local
+     * protect()ed forwarder to avoid the TUN self-loop. Lists/CIDRs pass through unchanged.
      */
-    private fun rewriteResolver(toml: String, workDir: File): String {
-        val keys = "RESOLVER|UPSTREAM_DNS|DNS_SERVER|DNS_ADDR|UPSTREAM|SERVER_DNS"
-        val resolverRe = Regex(
-            """(?im)^\s*($keys)\s*=\s*["']((?:\d{1,3}\.){3}\d{1,3}(?::\d+)?)["']\s*(?:#.*)?$"""
-        )
-        val match = resolverRe.find(toml)
-        if (match == null) {
-            val multi = File(workDir, RESOLVERS_FILE).exists() ||
-                Regex("""(?im)^\s*(RESOLVERS?|$keys)\s*=\s*\[""").containsMatchIn(toml)
-            Log.i(TAG, if (multi) "multi-resolver config; passing through unchanged (no loop protection)"
-                       else "no resolver field found; using original config")
-            return toml
-        }
-        val original = match.groupValues[2]
-        val fwd = SlipNetDnsForwarder.start(original) ?: run {
-            Log.w(TAG, "DNS forwarder could not bind; using original resolver")
-            return toml
-        }
-        Log.i(TAG, "rewrote DNS resolver: $original -> $fwd")
-        return toml.replaceRange(match.range, "${match.groupValues[1]} = \"$fwd\"")
+    private fun applyForwarder(resolvers: String): String {
+        val entries = resolvers.lines().map { it.trim() }.filter { it.isNotEmpty() && !it.startsWith("#") }
+        val single = entries.singleOrNull()
+        if (single == null || !Regex("""(\d{1,3}\.){3}\d{1,3}(:\d+)?""").matches(single)) return resolvers
+        val fwd = SlipNetDnsForwarder.start(single) ?: return resolvers
+        Log.i(TAG, "single resolver $single -> forwarder $fwd")
+        return fwd + "\n"
     }
 
     fun stop() {
