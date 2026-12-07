@@ -19,11 +19,11 @@ import java.security.MessageDigest
  */
 object Ed25519 {
 
-    private val P = BigInteger.TWO.pow(255).subtract(BigInteger.valueOf(19))
-    private val L = BigInteger.TWO.pow(252)
+    private val P = BigInteger.valueOf(2).pow(255).subtract(BigInteger.valueOf(19))
+    private val L = BigInteger.valueOf(2).pow(252)
         .add(BigInteger("27742317777372353535851937790883648493"))
     private val D = BigInteger.valueOf(-121665)
-        .multiply(BigInteger.valueOf(121666).modPow(P.subtract(BigInteger.TWO), P))
+        .multiply(BigInteger.valueOf(121666).modPow(P.subtract(BigInteger.valueOf(2)), P))
         .mod(P)
 
     /** The standard base point (x even). */
@@ -75,14 +75,14 @@ object Ed25519 {
     }
 
     private fun compress(p: Point): ByteArray {
-        val y = p.y.and(BigInteger.TWO.pow(255).subtract(BigInteger.ONE))
+        val y = p.y.and(BigInteger.valueOf(2).pow(255).subtract(BigInteger.ONE))
         return le32(y.or(p.x.and(BigInteger.ONE).shiftLeft(255)))
     }
 
     private fun decompress(bytes: ByteArray): Point? {
         val s = le(bytes)
         val sign = s.shiftRight(255).and(BigInteger.ONE).toInt()
-        val y = s.mod(BigInteger.TWO.pow(255))
+        val y = s.mod(BigInteger.valueOf(2).pow(255))
         val u = y.multiply(y).subtract(BigInteger.ONE).mod(P)
         val v = D.multiply(y).multiply(y).add(BigInteger.ONE).mod(P)
         // x = u v^3 (u v^7)^((p-5)/8), then fix up with sqrt(-1) if it squared to -u
@@ -91,7 +91,7 @@ object Ed25519 {
             .mod(P)
         var ok = v.multiply(x).multiply(x).mod(P) == u
         if (!ok) {
-            x = x.multiply(BigInteger.TWO.modPow(P.subtract(BigInteger.ONE).shiftRight(2), P)).mod(P)
+            x = x.multiply(BigInteger.valueOf(2).modPow(P.subtract(BigInteger.ONE).shiftRight(2), P)).mod(P)
             ok = v.multiply(x).multiply(x).mod(P) == u
         }
         if (!ok) return null
