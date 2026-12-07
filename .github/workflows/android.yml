@@ -10,16 +10,21 @@ jobs:
 
     steps:
     - uses: actions/checkout@v4
-    - name: set up JDK 11
+    - name: set up JDK 11 (debug gate)
       uses: actions/setup-java@v4
       with:
+        # Unchanged from the original CI — debug builds passed on JDK 11 and the
+        # gate must stay green. app/build.gradle targets sourceCompatibility 17,
+        # but AGP + the Kotlin compiler handle that on JDK 11 (no Java 17 source
+        # files in the tree).
         java-version: '11'
         distribution: 'temurin'
         cache: gradle
 
     - name: Grant execute permission for gradlew
       run: chmod +x gradlew
-    - name: Build with Gradle
+
+    - name: Build debug (CI gate — must stay green)
       run: ./gradlew assembleDebug --stacktrace
       env:
         # The APK now carries ~30 restored native libraries across ABIs; the packaging
@@ -27,3 +32,43 @@ jobs:
         # OutOfMemoryError even though the same tree had passed before. 4g for the
         # build JVM and an explicit worker allowance.
         GRADLE_OPTS: "-Dorg.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1g -Dorg.gradle.workers.max=2"
+
+    - name: set up JDK 17 (for R8 release)
+      uses: actions/setup-java@v4
+      with:
+        # R8 on release reads JVM 17 bytecode; JDK 11's R8 can choke on some
+        # kotlin-stdlib 1.9+ metadata. JDK 17 is the AGP-recommended version.
+        java-version: '17'
+        distribution: 'temurin'
+
+    - name: Build test-signed release (R8-minified — smaller APK for the device)
+      # -PmlmTestSign signs the release with the debug key (app/build.gradle) so it
+      # installs over the test phones' debug builds and keeps their Gereh identities.
+      # continue-on-error: a R8 keep-rule gap should NOT fail the debug CI gate —
+      # the debug APKs from the step above still upload and install.
+      run: ./gradlew assembleRelease -PmlmTestSign --stacktrace
+      continue-on-error: true
+      env:
+        GRADLE_OPTS: "-Dorg.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1g -Dorg.gradle.workers.max=2"
+
+    - name: List built APKs with sizes
+      if: always()
+      run: |
+        echo "=== Debug APKs ==="
+        find app/build/outputs/apk/debug -name '*.apk' -printf '%f  %s bytes\n' 2>/dev/null | sort
+        echo "=== Release APKs (test-signed, R8-minified) ==="
+        find app/build/outputs/apk/release -name '*.apk' -printf '%f  %s bytes\n' 2>/dev/null | sort
+        echo ""
+        echo "SM-G610F (armeabi-v7a, API 27): grab app-armeabi-v7a-release.apk (smallest)"
+        echo "If release failed: grab app-armeabi-v7a-debug.apk instead."
+
+    - name: Upload all APKs
+      uses: actions/upload-artifact@v4
+      if: always()
+      with:
+        name: apk-builds
+        path: |
+          app/build/outputs/apk/debug/*.apk
+          app/build/outputs/apk/release/*.apk
+        retention-days: 14
+        if-no-files-found: warn
