@@ -190,7 +190,20 @@ object ZapretInterceptor {
                 // live VpnService; protect(socket) excludes the fd from the VPN routing
                 // exactly like every other engine's outgoing socket (NodesTab, GstFront,
                 // SoftEtherProbe, OpenVpnSplitRelay all use this same call).
-                runCatching { com.mlmvpn.scanner.MyVpnService.instance?.protect(this) }
+                //
+                // protect(Socket) returns Boolean — true if the fd was excluded from the
+                // VPN, false if it wasn't (e.g. Socket has no fd yet, or the VpnService
+                // rejected it). The previous code wrapped the call in runCatching and
+                // threw away the return value, so a silent protect() failure looked
+                // identical to a success. We now log the result so the next round of
+                // logcat can pin down the real cause if the engine is still slow.
+                val svc = com.mlmvpn.scanner.MyVpnService.instance
+                if (svc == null) {
+                    Log.w(TAG, "protect: MyVpnService.instance is NULL — outgoing socket will re-enter TUN")
+                } else {
+                    val ok = runCatching { svc.protect(this) }.getOrDefault(false)
+                    if (!ok) Log.w(TAG, "protect(socket) returned FALSE for $host:$port — fd will re-enter TUN")
+                }
                 connect(InetSocketAddress(host, port), 15_000)
             }
         } catch (e: IOException) {

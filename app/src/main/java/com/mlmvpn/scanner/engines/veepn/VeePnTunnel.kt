@@ -101,7 +101,15 @@ object VeePnTunnel {
         return try {
             val raw = Socket()
             // Exclude the upstream socket from the VPN TUN, or it loops back into tun2socks.
-            runCatching { MyVpnService.instance?.protect(raw) }
+            // protect(Socket) returns Boolean — log it so a silent failure (instance null
+            // or protect returned false) shows up in logcat instead of looking like success.
+            val svc = MyVpnService.instance
+            if (svc == null) {
+                Log.w(TAG, "protect: MyVpnService.instance is NULL — upstream socket will re-enter TUN")
+            } else {
+                val ok = runCatching { svc.protect(raw) }.getOrDefault(false)
+                if (!ok) Log.w(TAG, "protect(socket) returned FALSE for ${addr}:${srv.port} — fd will re-enter TUN")
+            }
             raw.connect(InetSocketAddress(addr, srv.port), 10000)
             val ssl = (SSLSocketFactory.getDefault() as SSLSocketFactory)
                 .createSocket(raw, srv.sni.ifBlank { addr }, srv.port, true) as Socket

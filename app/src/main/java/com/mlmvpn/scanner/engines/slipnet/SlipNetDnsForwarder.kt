@@ -78,8 +78,17 @@ object SlipNetDnsForwarder {
             try {
                 val (host, port) = parseHostPort(up, 53)
                 out = DatagramSocket()
-                // Exclude this socket from the VPN TUN so the query reaches the physical network.
-                runCatching { MyVpnService.instance?.protect(out) }
+                // Exclude this socket from the VPN TUN so the query reaches the physical
+                // network. protect(DatagramSocket) returns Boolean — log it so a silent
+                // failure (instance null or protect returned false) shows up in logcat
+                // instead of looking like success (which would cause the DNS self-loop).
+                val svc = MyVpnService.instance
+                if (svc == null) {
+                    Log.w(TAG, "protect: MyVpnService.instance is NULL — DNS query will re-enter TUN")
+                } else {
+                    val ok = runCatching { svc.protect(out) }.getOrDefault(false)
+                    if (!ok) Log.w(TAG, "protect(datagramSocket) returned FALSE for $up — fd will re-enter TUN")
+                }
                 out.soTimeout = 4000
                 out.send(DatagramPacket(query, query.size, InetAddress.getByName(host), port))
                 val resp = ByteArray(BUF)
