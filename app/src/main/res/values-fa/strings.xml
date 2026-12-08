@@ -4623,6 +4623,12 @@
     <string name="home_mami">مامی</string>
     <string name="home_radikal">پروکسی رایگان</string>
     <string name="home_veepn">VeePN</string>
+    <string name="home_httpcustom">HTTP Custom</string>
+    <string name="home_tlstunnel">TLS Tunnel</string>
+    <string name="home_hatunnel">HA Tunnel</string>
+    <string name="home_socksip">SocksIP</string>
+    <string name="home_netmod">NetMod</string>
+    <string name="home_darktunnel">DarkTunnel</string>
     <string name="home_geph">گف</string>
     <string name="geph">گف</string>
     <string name="geph_tagline">شبکهٔ خودِ گف: سرورهایی در ده‌ها شهر، از راه پل‌های مبهم‌شده و بروکری که با بستن یک آدرس بسته نمی‌شود.</string>

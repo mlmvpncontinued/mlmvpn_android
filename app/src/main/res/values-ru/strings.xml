@@ -5626,4 +5626,10 @@
     <string name="home_mami">Mami</string>
     <string name="home_radikal">Бесплатный прокси</string>
     <string name="home_veepn">VeePN</string>
+    <string name="home_httpcustom">HTTP Custom</string>
+    <string name="home_tlstunnel">TLS Tunnel</string>
+    <string name="home_hatunnel">HA Tunnel</string>
+    <string name="home_socksip">SocksIP</string>
+    <string name="home_netmod">NetMod</string>
+    <string name="home_darktunnel">DarkTunnel</string>
 </resources>

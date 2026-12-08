@@ -218,6 +218,17 @@ object HomeDestinations {
         // rotating front domains, relayed through a local SOCKS5 the TUN bridges onto. A tile of
         // its own because it is a whole-device VPN, not a config import.
         HomeApp("veepn",             R.string.home_veepn,         Icons.Default.VpnKey,        Green),
+        // Six config-importer tiles: HTTP Custom (.hc), TLS Tunnel (.tls), HA Tunnel (.hat),
+        // SocksIP (.sip), NetMod (.nm), DarkTunnel (.dark). Each opens ImporterTileScreen
+        // which pastes/picks the config file, runs the matching DecryptorRegistry entry, and
+        // starts Xray with the decrypted share link. Not standalone engines — they convert
+        // proprietary config formats into V2Ray/Xray configs.
+        HomeApp("httpcustom",  R.string.home_httpcustom,  Icons.Default.SwapHoriz, Purple),
+        HomeApp("tlstunnel",   R.string.home_tlstunnel,   Icons.Default.VpnKey,    Indigo),
+        HomeApp("hatunnel",    R.string.home_hatunnel,    Icons.Default.Hub,        Teal),
+        HomeApp("socksip",     R.string.home_socksip,     Icons.Default.Lan,        Green),
+        HomeApp("netmod",      R.string.home_netmod,      Icons.Default.Tune,       Orange),
+        HomeApp("darktunnel",  R.string.home_darktunnel,  Icons.Default.Shield,     Pink),
         // «پروکسی تلگرام»: Telegram's official WEB proxy on the user's own Cloudflare account
         // (Workers or Pages), built, tested and added to Telegram in a tap. A tool, not a way to
         // connect the phone, so Scout leaves it out (see ScoutRegistry.EXCLUDED).
