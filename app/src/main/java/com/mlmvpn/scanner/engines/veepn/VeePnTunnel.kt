@@ -64,6 +64,11 @@ object VeePnTunnel {
 
     private fun handle(client: Socket) {
         try {
+            // Disable Nagle on the SOCKS5 client (tun2socks side). Without this, every
+            // small relay write is buffered by the kernel for up to 40ms waiting for an
+            // ACK — for 100KB of 1.4KB TLS segments that's ~2.8s of pure Nagle delay.
+            // Same fix as ZapretInterceptor; OpenVpnSplitRelay already sets this.
+            try { client.tcpNoDelay = true } catch (_: Exception) {}
             val ci = client.getInputStream(); val co = client.getOutputStream()
             // SOCKS5 greeting
             if (ci.read() != 0x05) { client.close(); return }
@@ -100,6 +105,10 @@ object VeePnTunnel {
         val addr = srv.addresses.firstOrNull() ?: return null
         return try {
             val raw = Socket()
+            // Disable Nagle on the upstream socket — the relay writes small TLS
+            // segments to this socket, and without tcpNoDelay the kernel delays each
+            // write by up to 40ms. This is the same fix as ZapretInterceptor.
+            raw.tcpNoDelay = true
             // Exclude the upstream socket from the VPN TUN, or it loops back into tun2socks.
             // protect(Socket) returns Boolean — log it so a silent failure (instance null
             // or protect returned false) shows up in logcat instead of looking like success.

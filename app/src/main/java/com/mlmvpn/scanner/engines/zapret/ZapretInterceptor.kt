@@ -126,6 +126,13 @@ object ZapretInterceptor {
     // ----- SOCKS5 -----
 
     private fun handle(client: Socket) {
+        // Disable Nagle's algorithm on the SOCKS5 client socket (the tun2socks side).
+        // Without this, every small write the relay sends to tun2socks is buffered by
+        // the kernel for up to 40ms waiting for an ACK — for 100KB of 1.4KB TLS segments
+        // that's ~2.8s of pure Nagle delay, which is the bulk of the "5-10s per 100KB"
+        // symptom. tcpNoDelay = true sends each write as its own TCP segment immediately.
+        // OpenVpnSplitRelay sets this same flag on its sockets; Zapret had missed it.
+        try { client.tcpNoDelay = true } catch (_: Exception) {}
         val ins = client.getInputStream()
         val outs = client.getOutputStream()
 
@@ -197,6 +204,15 @@ object ZapretInterceptor {
                 // threw away the return value, so a silent protect() failure looked
                 // identical to a success. We now log the result so the next round of
                 // logcat can pin down the real cause if the engine is still slow.
+                // Disable Nagle on the outgoing socket too — the relay writes small TLS
+                // segments to this socket, and without tcpNoDelay the kernel delays each
+                // write by up to 40ms. The ClientHello split (write[0..cut], flush,
+                // write[cut..end], flush) is especially hurt by Nagle: the first tiny
+                // write is held back instead of being sent as its own packet, which
+                // defeats the DPI-bypass split (DPI sees one coalesced ClientHello, not
+                // two fragments). With tcpNoDelay + flush(), each write is a separate
+                // TCP packet — exactly what the split strategy needs.
+                tcpNoDelay = true
                 val svc = com.mlmvpn.scanner.MyVpnService.instance
                 if (svc == null) {
                     Log.w(TAG, "protect: MyVpnService.instance is NULL — outgoing socket will re-enter TUN")
